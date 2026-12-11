@@ -197,7 +197,7 @@ public class ProviderResponseDeserializationTests
         var httpClient = CreateMockHttpClient(responseJson, HttpStatusCode.OK);
         var provider = new ClaudeCodeProvider(NullLogger<ClaudeCodeProvider>.Instance, httpClient);
 
-        // Act — GetUsageFromOAuthAsync returns IEnumerable<ProviderUsage>?
+        // Act — GetUsageFromOAuthAsync returns IEnumerable<ProviderUsage>
         var results = await provider.GetUsageFromOAuthAsync("test-oauth-token", "Claude Code");
 
         // Assert — flat cards: current-session, sonnet, opus, all-models
@@ -290,18 +290,19 @@ public class ProviderResponseDeserializationTests
     }
 
     /// <summary>
-    /// Claude Code provider: non-success HTTP response returns null (falls through to next strategy).
+    /// Claude Code provider: non-success HTTP responses preserve the failure status.
     /// </summary>
     /// <returns><placeholder>A <see cref="Task"/> representing the asynchronous unit test.</placeholder></returns>
     [Fact]
-    public async Task ClaudeCodeProvider_NonSuccessHttpStatus_ReturnsNull()
+    public async Task ClaudeCodeProvider_NonSuccessHttpStatus_ReturnsUnavailable()
     {
         var httpClient = CreateMockHttpClient("{\"error\": \"unauthorized\"}", HttpStatusCode.Unauthorized);
         var provider = new ClaudeCodeProvider(NullLogger<ClaudeCodeProvider>.Instance, httpClient);
 
-        var usage = await provider.GetUsageFromOAuthAsync("bad-token", "Claude Code");
+        var usage = Assert.Single(await provider.GetUsageFromOAuthAsync("bad-token", "Claude Code"));
 
-        Assert.Null(usage);
+        Assert.False(usage.IsAvailable);
+        Assert.Equal((int)HttpStatusCode.Unauthorized, usage.HttpStatus);
     }
 
     private static HttpClient CreateMockHttpClient(string responseJson, HttpStatusCode statusCode)
