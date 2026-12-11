@@ -94,7 +94,8 @@ internal static partial class MainWindowRuntimeLogic
 
     public static ProviderRenderPlan BuildProviderRenderPlan(
         IReadOnlyCollection<ProviderUsage> usages,
-        IEnumerable<string>? hiddenProviderItemIds)
+        IEnumerable<string>? hiddenProviderItemIds,
+        IEnumerable<string>? suppressedProviderIds = null)
     {
         ArgumentNullException.ThrowIfNull(usages);
 
@@ -107,7 +108,7 @@ internal static partial class MainWindowRuntimeLogic
                 Sections: Array.Empty<ProviderSectionLayout>());
         }
 
-        var expandedUsages = BuildMainWindowUsageList(usages, hiddenProviderItemIds);
+        var expandedUsages = BuildMainWindowUsageList(usages, hiddenProviderItemIds, suppressedProviderIds);
         if (expandedUsages.Count == 0)
         {
             return new ProviderRenderPlan(
@@ -127,10 +128,11 @@ internal static partial class MainWindowRuntimeLogic
 
     public static IReadOnlyList<ProviderUsage> BuildMainWindowUsageList(
         IReadOnlyCollection<ProviderUsage> usages,
-        IEnumerable<string>? hiddenItemIds = null)
+        IEnumerable<string>? hiddenItemIds = null,
+        IEnumerable<string>? suppressedProviderIds = null)
     {
         var hiddenIds = hiddenItemIds ?? Array.Empty<string>();
-        var renderPreparation = PrepareForMainWindow(usages, hiddenIds);
+        var renderPreparation = PrepareForMainWindow(usages, hiddenIds, suppressedProviderIds);
         var orderedUsages = renderPreparation.ToList();
         foreach (var usage in orderedUsages)
         {
@@ -142,18 +144,22 @@ internal static partial class MainWindowRuntimeLogic
 
     public static IReadOnlyList<ProviderUsage> PrepareForMainWindow(
         IReadOnlyCollection<ProviderUsage> usages,
-        IEnumerable<string>? hiddenItemIds = null)
+        IEnumerable<string>? hiddenItemIds = null,
+        IEnumerable<string>? suppressedProviderIds = null)
     {
         var hiddenSet = hiddenItemIds != null
             ? new HashSet<string>(hiddenItemIds, StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        var suppressedOwners = (suppressedProviderIds ?? Array.Empty<string>())
+            .Select(ProviderMetadataCatalog.GetProviderOwnerId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var filteredUsages = usages
             .Where(usage =>
             {
                 var id = usage.ProviderId ?? string.Empty;
                 var definition = ProviderMetadataCatalog.Find(id);
-                if (definition == null || !definition.ShowInMainWindow || hiddenSet.Contains(id))
+                if (definition == null || !definition.ShowInMainWindow || hiddenSet.Contains(id) || suppressedOwners.Contains(definition.ProviderId))
                 {
                     return false;
                 }

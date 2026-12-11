@@ -147,7 +147,7 @@ public class AppPreferences
         AppPreferences preferences;
         try
         {
-            preferences = JsonSerializer.Deserialize<AppPreferences>(json) ?? new AppPreferences();
+            preferences = JsonSerializer.Deserialize<AppPreferences>(json) ?? throw new JsonException("Preferences must be a JSON object.");
         }
         catch (JsonException)
         {
@@ -160,7 +160,7 @@ public class AppPreferences
                 Converters = { new JsonStringEnumConverter() },
                 NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
             };
-            preferences = JsonSerializer.Deserialize<AppPreferences>(json, lenientOptions) ?? new AppPreferences();
+            preferences = JsonSerializer.Deserialize<AppPreferences>(json, lenientOptions) ?? throw new JsonException("Preferences must be a JSON object.");
         }
 
         preferences.ApplyMigrations(json);

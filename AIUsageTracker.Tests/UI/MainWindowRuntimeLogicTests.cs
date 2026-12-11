@@ -13,6 +13,22 @@ namespace AIUsageTracker.Tests.UI;
 public sealed class MainWindowRuntimeLogicTests
 {
     [Fact]
+    public void BuildMainWindowUsageList_HidesCachedUsageForSuppressedProviderAliases()
+    {
+        var usages = new ProviderUsage[]
+        {
+            new StatusProviderUsage { ProviderId = GeminiProvider.StaticDefinition.ProviderId },
+            new StatusProviderUsage { ProviderId = ClaudeCodeProvider.StaticDefinition.ProviderId },
+        };
+
+        var visible = MainWindowRuntimeLogic.BuildMainWindowUsageList(
+            usages,
+            suppressedProviderIds: GeminiProvider.StaticDefinition.AdditionalHandledProviderIds);
+
+        Assert.Equal(ClaudeCodeProvider.StaticDefinition.ProviderId, Assert.Single(visible).ProviderId);
+    }
+
+    [Fact]
     public void CreatePollingRefreshDecision_BelowCooldown_DoesNotTriggerRefresh()
     {
         var now = new DateTime(2026, 3, 21, 12, 0, 0);
