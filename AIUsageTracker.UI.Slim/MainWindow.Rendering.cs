@@ -28,7 +28,10 @@ public partial class MainWindow : Window
         }
 
         this.LogDiagnostic($"[DIAGNOSTIC] ProvidersList cleared, _usages count: {usagesCopy.Count}");
-        var renderPlan = MainWindowRuntimeLogic.BuildProviderRenderPlan(usagesCopy, this._preferences.HiddenProviderItemIds);
+        var renderPlan = MainWindowRuntimeLogic.BuildProviderRenderPlan(
+            usagesCopy,
+            this._preferences.HiddenProviderItemIds,
+            this._preferences.SuppressedProviderIds);
         this.LogDiagnostic(
             $"[DIAGNOSTIC] Provider render counts: raw={renderPlan.RawCount}, rendered={renderPlan.RenderedCount}");
 

@@ -6,7 +6,7 @@ This document provides essential information for agentic coding assistants worki
 
 ### NEVER Wipe User Settings (CRITICAL)
 - **User preferences are sacred. NEVER allow a deserialization failure to reset ALL preferences to defaults.**
-- `AppPreferences.Deserialize` MUST catch `JsonException` and retry with lenient options before falling back to defaults. A single incompatible property must NEVER destroy every setting the user has configured.
+- `AppPreferences.Deserialize` MUST catch `JsonException` and retry with lenient options before reporting a read error. If existing preferences remain unreadable, stop startup and preserve the file. Only a genuinely new installation without a settings file or backup may initialize defaults.
 - **Every enum property on `AppPreferences` MUST have `[JsonConverter(typeof(JsonStringEnumConverter<T>))]`** so it accepts both string and numeric values on read. This is mandatory for forward/backward compatibility across versions.
 - **Mandatory tests** — these MUST exist and MUST pass or the build fails:
   - `preferences.json` with string enum values (e.g. `"UpdateChannel": "Beta"`) must deserialize correctly even if the current code writes numeric.

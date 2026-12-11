@@ -18,9 +18,7 @@ public class ConfigService : IConfigService
     private readonly TokenDiscoveryService _tokenDiscovery;
     private readonly IAppPathProvider _pathProvider;
     private readonly SemaphoreSlim _configCacheLock = new(1, 1);
-    private readonly SemaphoreSlim _prefsCacheLock = new(1, 1);
     private IReadOnlyList<ProviderConfig>? _cachedConfigs;
-    private AppPreferences? _cachedPreferences;
     private int _startupAuthDiagnosticsLogged;
 
     public ConfigService(ILogger<ConfigService> logger, IAppPathProvider pathProvider)
@@ -126,7 +124,6 @@ public class ConfigService : IConfigService
             configs.RemoveAll(config => config.ProviderId.Equals(providerId, StringComparison.OrdinalIgnoreCase));
             await this._configLoader.SaveConfigAsync(configs).ConfigureAwait(false);
             Volatile.Write<IReadOnlyList<ProviderConfig>?>(ref this._cachedConfigs, null);
-            Volatile.Write<AppPreferences?>(ref this._cachedPreferences, null); // force ScanForKeysAsync to reload suppressed list from disk
             this._logger.LogInformation("Removed: {ProviderId}", providerId);
         }
         catch (Exception ex)
@@ -136,44 +133,13 @@ public class ConfigService : IConfigService
         }
     }
 
-    public async Task<AppPreferences> GetPreferencesAsync()
-    {
-        var cached = Volatile.Read(ref this._cachedPreferences);
-        if (cached != null)
-        {
-            return cached;
-        }
-
-        await this._prefsCacheLock.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            cached = Volatile.Read(ref this._cachedPreferences);
-            if (cached != null)
-            {
-                return cached;
-            }
-
-            var prefs = await this._configLoader.LoadPreferencesAsync().ConfigureAwait(false);
-            Volatile.Write(ref this._cachedPreferences, prefs);
-            return prefs;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            this._logger.LogError(ex, "Failed to load preferences: {Message}", ex.Message);
-            return new AppPreferences();
-        }
-        finally
-        {
-            this._prefsCacheLock.Release();
-        }
-    }
+    public Task<AppPreferences> GetPreferencesAsync() => this._configLoader.LoadPreferencesAsync();
 
     public async Task SavePreferencesAsync(AppPreferences preferences)
     {
         try
         {
             await this._configLoader.SavePreferencesAsync(preferences).ConfigureAwait(false);
-            Volatile.Write<AppPreferences?>(ref this._cachedPreferences, null);
             this._logger.LogInformation("Prefs saved");
         }
         catch (Exception ex)

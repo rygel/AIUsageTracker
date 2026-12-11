@@ -245,7 +245,8 @@ public class ProviderRefreshService : BackgroundService
                     hasKey ? $"Has API key ({config.ApiKey?.Length ?? 0} chars)" : "NO API KEY");
             }
 
-            var activeConfigs = SelectActiveRefreshConfigs(configs, forceAll, includeProviderIds);
+            var prefs = await this._configService.GetPreferencesAsync().ConfigureAwait(false);
+            var activeConfigs = SelectActiveRefreshConfigs(configs, forceAll, includeProviderIds, prefs.SuppressedProviderIds);
 
             this._logger.LogInformation("Refreshing {Count} configured providers", activeConfigs.Count);
             foreach (var activeConfig in activeConfigs.OrderBy(c => c.ProviderId, StringComparer.Ordinal))
@@ -504,12 +505,17 @@ public class ProviderRefreshService : BackgroundService
     private static IList<ProviderConfig> SelectActiveRefreshConfigs(
         IEnumerable<ProviderConfig> configs,
         bool forceAll,
-        IReadOnlyCollection<string>? includeProviderIds)
+        IReadOnlyCollection<string>? includeProviderIds,
+        IEnumerable<string> suppressedProviderIds)
     {
+        var suppressedOwners = suppressedProviderIds
+            .Select(ProviderMetadataCatalog.GetProviderOwnerId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var activeConfigs = configs
             .Where(config =>
             {
-                if (!ProviderMetadataCatalog.ShouldPersistProviderId(config.ProviderId))
+                if (!ProviderMetadataCatalog.ShouldPersistProviderId(config.ProviderId) ||
+                    suppressedOwners.Contains(ProviderMetadataCatalog.GetProviderOwnerId(config.ProviderId)))
                 {
                     return false;
                 }

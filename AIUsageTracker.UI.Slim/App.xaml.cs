@@ -2,6 +2,7 @@
 // Copyright (c) AIUsageTracker. All rights reserved.
 // </copyright>
 
+using System.IO;
 using System.Net.Http;
 using System.Windows;
 using AIUsageTracker.Core.Interfaces;
@@ -111,21 +112,18 @@ public partial class App : Application
         try
         {
             Preferences = await preferencesStore.LoadAsync().ConfigureAwait(true);
-            if (Preferences.SchemaVersion < AppPreferences.CurrentSchemaVersion)
-            {
-                _ = preferencesStore.SaveAsync(Preferences);
-            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (IOException ex)
         {
             var logger = Host.Services.GetRequiredService<ILogger<App>>();
             logger.LogError(ex, "Failed to load preferences from disk");
             MessageBox.Show(
-                $"Could not load preferences:\n{ex.Message}\n\nThe application will start with default settings.",
-                "Preferences Error",
+                $"Could not load preferences:\n{ex.Message}\n\nAI Usage Tracker will exit. Your settings file was left untouched.",
+                "AI Usage Tracker Settings Error",
                 MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            Preferences = new AppPreferences();
+                MessageBoxImage.Error);
+            this.Shutdown(1);
+            return;
         }
 
         await Host.StartAsync().ConfigureAwait(true);

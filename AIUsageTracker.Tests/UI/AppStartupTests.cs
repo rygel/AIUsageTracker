@@ -261,44 +261,58 @@ public class AppStartupTests : IDisposable
         Assert.True(Enum.IsDefined(typeof(AppTheme), loaded.Theme));
     }
 
-    /// <summary>
-    /// When the preferences file is unreadable (e.g. file locked during update restart),
-    /// LoadAsync must return defaults without throwing. This prevents App.xaml.cs from
-    /// entering its catch block and creating a second set of defaults that overwrites
-    /// the real settings on the next save.
-    /// </summary>
-    /// <returns><placeholder>A <see cref="Task"/> representing the asynchronous unit test.</placeholder></returns>
-    [Fact]
-    public async Task LoadAsync_WhenFileCorrupt_ReturnsDefaultsWithoutThrowingAsync()
+    [Theory]
+    [InlineData("{ corrupt")]
+    [InlineData("null")]
+    public async Task LoadAsync_WhenFileInvalid_ThrowsWithoutChangingFileAsync(string content)
     {
-        await File.WriteAllTextAsync(this._testPreferencesPath, "{ corrupt");
+        await File.WriteAllTextAsync(this._testPreferencesPath, content);
 
-        var loaded = await this._store.LoadAsync();
+        var error = await Assert.ThrowsAsync<IOException>(() => this._store.LoadAsync());
 
-        Assert.NotNull(loaded);
-        Assert.Equal(AppTheme.Dark, loaded.Theme);
-        Assert.False(loaded.ShowUsedPercentages);
+        Assert.Contains(this._testPreferencesPath, error.Message, StringComparison.Ordinal);
+        Assert.Equal(content, await File.ReadAllTextAsync(this._testPreferencesPath));
     }
 
-    /// <summary>
-    /// Regression: commit d9036e5d made LoadAsync re-throw when the file was locked
-    /// and no .bak existed. App.xaml.cs caught the throw, created defaults, and those
-    /// defaults overwrote real user settings on the next save. LoadAsync must NEVER throw.
-    /// </summary>
-    /// <returns><placeholder>A <see cref="Task"/> representing the asynchronous unit test.</placeholder></returns>
     [Fact]
-    public async Task LoadAsync_WhenFileLocked_NeverThrowsAsync()
+    public async Task LoadAsync_WhenFileStaysLocked_ThrowsWithoutChangingFileAsync()
+    {
+        var content = JsonSerializer.Serialize(new AppPreferences { Theme = AppTheme.Nord });
+        await File.WriteAllTextAsync(this._testPreferencesPath, content);
+
+        using (var lockStream = new FileStream(
+            this._testPreferencesPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var error = await Assert.ThrowsAsync<IOException>(() => this._store.LoadAsync());
+            Assert.Contains(this._testPreferencesPath, error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(content, await File.ReadAllTextAsync(this._testPreferencesPath));
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenLockIsReleased_ReadsExistingPreferencesAsync()
     {
         await File.WriteAllTextAsync(
             this._testPreferencesPath,
-            JsonSerializer.Serialize(new AppPreferences { Theme = AppTheme.Nord }));
+            JsonSerializer.Serialize(new AppPreferences
+            {
+                Theme = AppTheme.Nord,
+                SuppressedProviderIds = ["gemini"],
+            }));
 
-        await using var lockStream = new FileStream(
-            this._testPreferencesPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Task<AppPreferences> pendingLoad;
+        using (var lockStream = new FileStream(
+            this._testPreferencesPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            pendingLoad = this._store.LoadAsync();
+            Assert.False(pendingLoad.IsCompleted);
+        }
 
-        var loaded = await this._store.LoadAsync();
+        var loaded = await pendingLoad;
 
-        Assert.NotNull(loaded);
+        Assert.Equal(AppTheme.Nord, loaded.Theme);
+        Assert.Equal("gemini", Assert.Single(loaded.SuppressedProviderIds));
     }
 
     /// <summary>

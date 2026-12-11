@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [2.4.7-beta.4] - 2026-12-11
+
+### Fixed
+
+- A locked preferences file is retried briefly. If it is still unreadable, startup stops with an error and preserves the file.
+- Suppressed providers stay out of quota refreshes and cached cards in the desktop window.
+- Claude quota refresh reads usage metadata without launching Claude Code or sending a model prompt.
+
 ## [2.4.7-beta.3] - 2026-09-11
 
 ### Fixed
