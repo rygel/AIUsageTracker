@@ -25,6 +25,7 @@ public class WebDatabaseService : IWebDatabaseRepository
                 p.auth_source AS AuthSource,
                 p.account_name AS AccountName,
                 h.requests_percentage AS LatestUsage,
+                COALESCE(h.is_available, 0) AS LatestUsageAvailable,
                 h.next_reset_time AS NextResetTime
             FROM providers p
             LEFT JOIN (
@@ -42,7 +43,8 @@ public class WebDatabaseService : IWebDatabaseRepository
             FROM provider_history
             WHERE id IN (
                 SELECT MAX(id) FROM provider_history GROUP BY provider_id
-            )";
+            )
+              AND is_available = 1";
 
     private const string HistorySamplesSql = @"
             WITH normalized AS (
@@ -61,6 +63,7 @@ public class WebDatabaseService : IWebDatabaseRepository
                        END AS fetched_at
                 FROM provider_history h
                 WHERE h.provider_id IN @ProviderIds
+                  AND (@AvailableOnly = 0 OR h.is_available = 1)
             ),
             ranked AS (
                 SELECT provider_id,
@@ -90,6 +93,7 @@ public class WebDatabaseService : IWebDatabaseRepository
             FROM provider_history h
             JOIN providers p ON h.provider_id = p.provider_id
             WHERE h.fetched_at >= @CutoffUtc
+              AND h.is_available = 1
             GROUP BY h.provider_id, (strftime('%s', h.fetched_at) / @BucketSeconds)
             ORDER BY Timestamp ASC";
 
@@ -107,6 +111,7 @@ public class WebDatabaseService : IWebDatabaseRepository
                 JOIN providers p ON h.provider_id = p.provider_id
                 WHERE h.provider_id IN @ProviderIds
                   AND h.fetched_at >= @CutoffUtc
+                  AND h.is_available = 1
             )
             SELECT ProviderId,
                    ProviderName,
@@ -247,6 +252,16 @@ public class WebDatabaseService : IWebDatabaseRepository
 
     public async Task<IReadOnlyList<ProviderUsage>> GetHistorySamplesAsync(IEnumerable<string> providerIds, int lookbackHours, int maxSamples)
     {
+        return await this.GetHistorySamplesAsync(providerIds, lookbackHours, maxSamples, availableOnly: false).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ProviderUsage>> GetAvailableHistorySamplesAsync(IEnumerable<string> providerIds, int lookbackHours, int maxSamples)
+    {
+        return await this.GetHistorySamplesAsync(providerIds, lookbackHours, maxSamples, availableOnly: true).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<ProviderUsage>> GetHistorySamplesAsync(IEnumerable<string> providerIds, int lookbackHours, int maxSamples, bool availableOnly)
+    {
         var cutoffUtc = DateTime.UtcNow
             .AddHours(-lookbackHours)
             .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
@@ -257,6 +272,7 @@ public class WebDatabaseService : IWebDatabaseRepository
                 ProviderIds = providerIds,
                 CutoffUtc = cutoffUtc,
                 MaxSamples = maxSamples,
+                AvailableOnly = availableOnly ? 1 : 0,
             }).ConfigureAwait(false)).ConfigureAwait(false);
     }
 

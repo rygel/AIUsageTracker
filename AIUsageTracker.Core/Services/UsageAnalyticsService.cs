@@ -45,7 +45,7 @@ public class UsageAnalyticsService
         }
 
         var sw = Stopwatch.StartNew();
-        var data = await this._repository.GetHistorySamplesAsync(normalizedIds, lookbackHours, maxSamplesPerProvider).ConfigureAwait(false);
+        var data = await this._repository.GetAvailableHistorySamplesAsync(normalizedIds, lookbackHours, maxSamplesPerProvider).ConfigureAwait(false);
 
         var forecasts = normalizedIds.ToDictionary(
             id => id,
@@ -81,7 +81,7 @@ public class UsageAnalyticsService
         }
 
         var sw = Stopwatch.StartNew();
-        var data = await this._repository.GetHistorySamplesAsync(normalizedIds, lookbackHours, maxSamplesPerProvider).ConfigureAwait(false);
+        var data = await this._repository.GetAvailableHistorySamplesAsync(normalizedIds, lookbackHours, maxSamplesPerProvider).ConfigureAwait(false);
 
         var snapshots = normalizedIds.ToDictionary(
             id => id,
