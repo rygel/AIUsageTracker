@@ -44,7 +44,7 @@ else
                                 @(provider.IsActive ? "Active" : "Inactive")
                             </span>
                         </td>
-                        <td>@provider.LatestUsage.ToString("F1")%</td>
+                        <td>@(provider.LatestUsageAvailable ? $"{provider.LatestUsage:F1}%" : "Unavailable")</td>
                         <td>@(provider.NextResetTime.HasValue ? provider.NextResetTime.Value.ToString("g") : "-")</td>
                         <td>
                             <a href="/provider/@provider.ProviderId" class="btn btn-secondary btn-sm">View</a>
