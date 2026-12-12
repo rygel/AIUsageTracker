@@ -182,6 +182,30 @@ jobs:
             -ArtifactsDir "artifacts" `
             -AppcastDir "appcast"
 
+      - name: Build Release Notes From Changelog
+        shell: bash
+        env:
+          VERSION: ${{ steps.extract.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          version="$VERSION"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { found = 0 }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+
+          if [ ! -s release-notes.md ]; then
+            echo "CHANGELOG.md has no section for $version" >&2
+            exit 1
+          fi
+
+          {
+            echo ""
+            echo "**Full changelog:** [CHANGELOG.md](https://github.com/rygel/AIUsageTracker/blob/main/CHANGELOG.md)"
+          } >> release-notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v2
         with:
@@ -191,13 +215,28 @@ jobs:
             appcast/*.xml
           draft: false
           prerelease: ${{ steps.extract.outputs.prerelease == 'true' }}
-          generate_release_notes: true
+          generate_release_notes: false
+          body_path: release-notes.md
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Submit to Winget (Stable Only)
+      - name: Check Winget Package Exists
+        id: winget-package
         if: steps.extract.outputs.channel == 'stable' && steps.extract.outputs.prerelease == 'false'
+        shell: pwsh
+        run: |
+          $headers = @{ 'User-Agent' = 'AIUsageTracker-release' }
+          $url = 'https://api.github.com/repos/microsoft/winget-pkgs/contents/manifests/a/AIConsumption/Tracker'
+          try {
+            Invoke-RestMethod -Uri $url -Headers $headers -TimeoutSec 20 | Out-Null
+            echo "exists=true" >> $env:GITHUB_OUTPUT
+          } catch {
+            echo "exists=false" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Submit to Winget (Stable Only)
+        if: steps.extract.outputs.channel == 'stable' && steps.extract.outputs.prerelease == 'false' && steps.winget-package.outputs.exists == 'true'
         uses: vedantmgoyal9/winget-releaser@4ffc7888bffd451b357355dc214d43bb9f23917e  # v2
         with:
           identifier: AIConsumption.Tracker
