@@ -45,10 +45,11 @@ public sealed class GroupedUsageProjectionServiceTests
     }
 
     [Fact]
-    public void Build_WhenMostRecentEntryIsError_PrimaryPrefersHealthyEntry()
+    public void Build_WhenMostRecentEntryIsError_KeepsHealthyDataButReportsUnavailable()
     {
-        // Older successful entry + newer error entry — primary must prefer the
-        // healthy entry so summary data reflects real usage, not zeroed error data.
+        // Older successful entry + newer error entry — the last known numbers stay visible,
+        // but the provider must not be reported as available while its newest refresh failed,
+        // otherwise the UI presents stale percentages as current usage.
         var old = DateTime.UtcNow.AddHours(-19);
         var now = DateTime.UtcNow;
 
@@ -76,11 +77,12 @@ public sealed class GroupedUsageProjectionServiceTests
 
         var provider = Assert.Single(snapshot.Providers);
 
-        // Primary should be the healthy entry even though it's older — error data
-        // must not overwrite real summary fields.
-        Assert.Equal("58% remaining", provider.Description);
+        Assert.False(provider.IsAvailable);
+        Assert.Equal(ProviderUsageState.Unavailable, provider.State);
         Assert.Equal(42, provider.UsedPercent);
-        Assert.True(provider.IsAvailable); // group has at least one healthy entry
+        Assert.Equal(old, provider.FetchedAt);
+        Assert.Contains("HTTP 401: Unauthorized", provider.Description, StringComparison.Ordinal);
+        Assert.Contains("58% remaining", provider.Description, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -306,5 +308,102 @@ public sealed class GroupedUsageProjectionServiceTests
         Assert.Equal("Minimax.io Coding Plan", minimaxCoding.ProviderName);
         Assert.Empty(minimaxIo.Models);
         Assert.Empty(minimaxCoding.Models);
+    }
+
+    [Fact]
+    public void Build_StaleClaudeCodeWindowsWithNewerFailure_ReportsUnavailableWithLastKnownReading()
+    {
+        // Real case: the last successful Claude read was hours ago; every later attempt
+        // failed. The windows must stay visible as the last known reading, but the
+        // provider itself must report unavailable so the UI does not present them as live.
+        var lastGood = DateTime.UtcNow.AddHours(-17);
+        var failed = DateTime.UtcNow.AddMinutes(-2);
+
+        var usages = new ProviderUsage[]
+        {
+            new WindowedProviderUsage
+            {
+                ProviderId = "claude-code",
+                CardId = "current-session",
+                Name = "Current Session",
+                WindowKind = WindowKind.None,
+                IsAvailable = true,
+                IsQuotaBased = true,
+                PlanType = PlanType.Usage,
+                UsedPercent = 44,
+                Description = "44% used (last refreshed 17h ago - data may be outdated)",
+                FetchedAt = lastGood,
+            },
+            new WindowedProviderUsage
+            {
+                ProviderId = "claude-code",
+                CardId = "all-models",
+                Name = "All Models",
+                WindowKind = WindowKind.None,
+                IsAvailable = true,
+                IsQuotaBased = true,
+                PlanType = PlanType.Usage,
+                UsedPercent = 33,
+                Description = "5h: 44% | 7d: 33% used (last refreshed 17h ago - data may be outdated)",
+                FetchedAt = lastGood,
+            },
+            new StatusProviderUsage
+            {
+                ProviderId = "claude-code",
+                IsAvailable = false,
+                State = ProviderUsageState.Unavailable,
+                Description = "Claude usage endpoint unavailable",
+                HttpStatus = 401,
+                FetchedAt = failed,
+            },
+        };
+
+        var snapshot = GroupedUsageProjectionService.Build(usages);
+
+        var provider = Assert.Single(snapshot.Providers);
+        Assert.False(provider.IsAvailable);
+        Assert.Equal(ProviderUsageState.Unavailable, provider.State);
+        Assert.Equal(lastGood, provider.FetchedAt);
+        Assert.Contains("Claude usage endpoint unavailable", provider.Description, StringComparison.Ordinal);
+        Assert.Contains("44% used", provider.Description, StringComparison.Ordinal);
+
+        // The last known windows are still projected so the user can see what was last read.
+        Assert.Equal(2, provider.Models.Count);
+        Assert.Contains(provider.Models, m => string.Equals(m.ModelId, "current-session", StringComparison.Ordinal) && m.UsedPercentage == 44);
+        Assert.Contains(provider.Models, m => string.Equals(m.ModelId, "all-models", StringComparison.Ordinal) && m.UsedPercentage == 33);
+    }
+
+    [Fact]
+    public void Build_WhenLatestAttemptSucceeded_ProviderStaysAvailable()
+    {
+        var failedEarlier = DateTime.UtcNow.AddMinutes(-30);
+        var succeeded = DateTime.UtcNow.AddMinutes(-1);
+
+        var usages = new[]
+        {
+            new QuotaProviderUsage
+            {
+                ProviderId = "codex",
+                IsAvailable = false,
+                Description = "Claude usage endpoint unavailable",
+                HttpStatus = 401,
+                FetchedAt = failedEarlier,
+            },
+            new QuotaProviderUsage
+            {
+                ProviderId = "codex",
+                IsAvailable = true,
+                UsedPercent = 12,
+                Description = "88% remaining",
+                FetchedAt = succeeded,
+            },
+        };
+
+        var snapshot = GroupedUsageProjectionService.Build(usages);
+
+        var provider = Assert.Single(snapshot.Providers);
+        Assert.True(provider.IsAvailable);
+        Assert.Equal("88% remaining", provider.Description);
+        Assert.Equal(12, provider.UsedPercent);
     }
 }

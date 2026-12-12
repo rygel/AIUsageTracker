@@ -45,12 +45,21 @@ public static class GroupedUsageProjectionService
             .Where(q => q.IsAvailable)
             .ToList();
 
+        // The newest refresh attempt decides whether the provider is available. Carried-forward
+        // window rows from an earlier successful refresh must not make a provider that is failing
+        // right now look healthy, or the UI shows yesterday's percentages as current usage.
+        var latestAttemptAt = group.Max(usage => usage.FetchedAt);
+        var latestAttempt = group.Where(usage => usage.FetchedAt == latestAttemptAt).ToList();
+        var latestAttemptSucceeded = latestAttempt.Any(usage => usage.IsAvailable);
+
         double requestsUsed, requestsAvailable, usedPercent;
         string description;
         ProviderUsageState state;
         PlanType planType;
         bool isQuotaBased;
         DateTime? nextResetTime;
+        string? lastSuccessfulDescription = null;
+        DateTime? lastSuccessfulAt = null;
 
         if (availableQuota.Count > 0)
         {
@@ -69,6 +78,8 @@ public static class GroupedUsageProjectionService
             state = newest.State;
             planType = newest.PlanType;
             isQuotaBased = newest.IsQuotaBased;
+            lastSuccessfulDescription = newest.Description;
+            lastSuccessfulAt = newest.FetchedAt;
             nextResetTime = currentBatch
                 .Select(q => q.NextResetTime)
                 .Where(t => t.HasValue)
@@ -93,6 +104,20 @@ public static class GroupedUsageProjectionService
             nextResetTime = bestQ?.NextResetTime;
         }
 
+        if (!latestAttemptSucceeded)
+        {
+            var failure = latestAttempt
+                .Where(usage => !string.IsNullOrWhiteSpace(usage.Description))
+                .OrderByDescending(usage => usage.State == ProviderUsageState.Error)
+                .ThenByDescending(usage => usage.HttpStatus)
+                .FirstOrDefault() ?? latestAttempt[0];
+
+            state = failure.State == ProviderUsageState.Available
+                ? ProviderUsageState.Unavailable
+                : failure.State;
+            description = ComposeFailureDescription(failure.Description, lastSuccessfulDescription);
+        }
+
         nextResetTime ??= models
             .Where(model => model.NextResetTime.HasValue)
             .Select(model => model.NextResetTime!.Value)
@@ -111,7 +136,7 @@ public static class GroupedUsageProjectionService
             ProviderId = providerId,
             ProviderName = displayName,
             AccountName = accountName,
-            IsAvailable = group.Any(usage => usage.IsAvailable),
+            IsAvailable = latestAttemptSucceeded,
             State = state,
             PlanType = planType,
             IsQuotaBased = isQuotaBased,
@@ -119,11 +144,23 @@ public static class GroupedUsageProjectionService
             RequestsAvailable = requestsAvailable,
             UsedPercent = usedPercent,
             Description = description,
-            FetchedAt = group.Max(usage => usage.FetchedAt),
+            FetchedAt = lastSuccessfulAt ?? latestAttemptAt,
             NextResetTime = nextResetTime,
             Models = models,
             ProviderDetails = providerDetails,
         };
+    }
+
+    private static string ComposeFailureDescription(string failureDescription, string? lastSuccessfulDescription)
+    {
+        var failure = string.IsNullOrWhiteSpace(failureDescription) ? "Provider unavailable" : failureDescription.Trim();
+
+        if (string.IsNullOrWhiteSpace(lastSuccessfulDescription))
+        {
+            return failure;
+        }
+
+        return $"{failure} - {lastSuccessfulDescription.Trim()}";
     }
 
     private static List<AgentGroupedModelUsage> BuildModels(
