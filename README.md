@@ -1,6 +1,6 @@
 # <img src="AIUsageTracker.Web/wwwroot/favicon.png" width="32" height="32" valign="middle"> AI Usage Tracker
 
-![Version](https://img.shields.io/badge/version-2.4.6-green)
+![Version](https://img.shields.io/badge/version-2.4.7-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20|%20Linux%20-blue)
 ![Language](https://img.shields.io/badge/language-C%23%20|%20.NET-purple)
@@ -35,7 +35,6 @@ Download the latest installer or .zip file from the [Release](https://github.com
 
 ## Key Features
 
-- **OpenAI resets and expiration dates**: Hover over the OpenAI quota bar and quickly see the resets and their expiration dates 
 - **Multi-Provider Support**: Track usage for Anthropic, Gemini, OpenRouter, OpenCode, Kilo Code, DeepSeek, OpenAI, GitHub Copilot, Codex, Mistral, and more.
 - **Smart Discovery**: Automatically scans environment variables, Claude Code credentials, and standard configuration files for existing API keys.
 - **Auto-Updates**: Notifies you of new releases directly in the dashboard with a one-click download link.
@@ -74,7 +73,7 @@ Download the latest installer or .zip file from the [Release](https://github.com
 | **Opencode Zen** (coding plan)   | API Key¹            | ⚠️ Beta             | Testers welcome                                              |
 | **Opencode Zen** (pay-as-you-go) | API Key¹            | ✅ Tested            |                                                              |
 | **Synthetic**                    | API Key¹            | ✅ Tested            |                                                              |
-| **Z.AI** (Coding Plan)           | API Key¹            | ✅ Tested            |                                                              |
+| **Z.AI** (Coding Plan)           | API Key¹ + ZCode    | ✅ Tested            | Independent quota windows and expiring 5-hour/weekly reset cards |
 
 ¹ API Key can be either entered directly or discovered automatically via opencode configuration  
 
@@ -91,7 +90,7 @@ For the complete screenshot set (all settings tabs, info dialog, tray states, an
 ## Installation
 
 ### Manual
-1. Download the latest `AIUsageTracker_Setup_v2.3.4-beta.11.exe` from the [Releases](https://github.com/rygel/AIUsageTracker/releases) page.
+1. Download the latest `AIUsageTracker_Setup_v2.4.7-beta.4.exe` from the [Releases](https://github.com/rygel/AIUsageTracker/releases) page.
 2. Run the installer.
 3. The app will launch and automatically scan for common API keys.
 

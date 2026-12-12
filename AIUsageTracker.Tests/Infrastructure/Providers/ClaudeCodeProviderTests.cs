@@ -337,7 +337,7 @@ public class ClaudeCodeProviderTests : HttpProviderTestBase<ClaudeCodeProvider>
     }
 
     [Fact]
-    public async Task GetUsageFromOAuthAsync_Unauthorized_ReturnsNullAsync()
+    public async Task GetUsageFromOAuthAsync_Unauthorized_ReturnsUnavailableAsync()
     {
         // Arrange
         this.SetupOAuthResponse(HttpStatusCode.Unauthorized, """{"error": "invalid_token"}""");
@@ -346,11 +346,11 @@ public class ClaudeCodeProviderTests : HttpProviderTestBase<ClaudeCodeProvider>
         var result = await this._provider.GetUsageFromOAuthAsync("invalid-token", "Claude Code");
 
         // Assert
-        Assert.Null(result);
+        Assert.False(Assert.Single(result).IsAvailable);
     }
 
     [Fact]
-    public async Task GetUsageFromOAuthAsync_ServerError_ReturnsNullAsync()
+    public async Task GetUsageFromOAuthAsync_ServerError_ReturnsUnavailableAsync()
     {
         // Arrange
         this.SetupOAuthResponse(HttpStatusCode.InternalServerError, """{"error": "internal_error"}""");
@@ -359,11 +359,11 @@ public class ClaudeCodeProviderTests : HttpProviderTestBase<ClaudeCodeProvider>
         var result = await this._provider.GetUsageFromOAuthAsync("test-token", "Claude Code");
 
         // Assert
-        Assert.Null(result);
+        Assert.False(Assert.Single(result).IsAvailable);
     }
 
     [Fact]
-    public async Task GetUsageFromOAuthAsync_InvalidJson_ReturnsNullAsync()
+    public async Task GetUsageFromOAuthAsync_InvalidJson_ReturnsUnavailableAsync()
     {
         // Arrange
         this.SetupOAuthResponse(HttpStatusCode.OK, "not valid json");
@@ -372,36 +372,30 @@ public class ClaudeCodeProviderTests : HttpProviderTestBase<ClaudeCodeProvider>
         var result = await this._provider.GetUsageFromOAuthAsync("test-token", "Claude Code");
 
         // Assert
-        Assert.Null(result);
+        Assert.False(Assert.Single(result).IsAvailable);
     }
 
-    [Fact]
-    public async Task GetUsageFromOAuthAsync_RateLimited_RetriesOnceAndReturnsNullAsync()
+    [Theory]
+    [InlineData("sk-ant-oat-test", HttpStatusCode.TooManyRequests)]
+    [InlineData("sk-ant-api-test", HttpStatusCode.Unauthorized)]
+    public async Task GetUsageAsync_QuotaEndpointFailure_ReturnsUnavailableAfterOneReadAsync(string credential, HttpStatusCode status)
     {
-        // Arrange — return a fresh 429 response each time (retry will dispose the first)
-        this.MessageHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.Is<HttpRequestMessage>(r => r.RequestUri != null && r.RequestUri.ToString() == ClaudeCodeProvider.OAuthUsageEndpoint),
-                ItExpr.IsAny<CancellationToken>())
-            .Returns(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)
-            {
-                Content = new StringContent("""{"error": "rate_limited"}""", System.Text.Encoding.UTF8, "application/json"),
-            }));
+        this.Config.ApiKey = credential;
+        this.SetupOAuthResponse(status, """{"error":"usage_unavailable"}""");
 
-        // Act
-        var result = await this._provider.GetUsageFromOAuthAsync("test-token", "Claude Code");
+        var usage = Assert.Single(await this._provider.GetUsageAsync(this.Config));
 
-        // Assert — returns null after retry
-        Assert.Null(result);
-
-        // Verify the endpoint was called twice (initial + retry)
+        Assert.False(usage.IsAvailable);
+        Assert.Equal(ProviderUsageState.Unavailable, usage.State);
+        Assert.Equal((int)status, usage.HttpStatus);
         this.MessageHandler.Protected()
             .Verify<Task<HttpResponseMessage>>(
                 "SendAsync",
-                Moq.Times.Exactly(2),
-                ItExpr.Is<HttpRequestMessage>(r => r.RequestUri != null && r.RequestUri.ToString() == ClaudeCodeProvider.OAuthUsageEndpoint),
+                Moq.Times.Once(),
+                ItExpr.Is<HttpRequestMessage>(r => r.Method == HttpMethod.Get && r.Content == null &&
+                    r.RequestUri != null && r.RequestUri.ToString() == ClaudeCodeProvider.OAuthUsageEndpoint),
                 ItExpr.IsAny<CancellationToken>());
+        this.MessageHandler.VerifyNoOtherCalls();
     }
 
     [Fact]

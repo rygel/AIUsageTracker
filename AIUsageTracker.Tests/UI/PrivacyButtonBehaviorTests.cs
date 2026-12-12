@@ -10,11 +10,14 @@ using AIUsageTracker.Core.Interfaces;
 using AIUsageTracker.Core.Models;
 using AIUsageTracker.Infrastructure.MonitorClient;
 using AIUsageTracker.Infrastructure.Services;
+using AIUsageTracker.Tests.Infrastructure;
 using AIUsageTracker.UI.Slim;
 using AIUsageTracker.UI.Slim.Services;
 using AIUsageTracker.UI.Slim.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace AIUsageTracker.Tests.UI;
 
@@ -24,9 +27,12 @@ namespace AIUsageTracker.Tests.UI;
 /// OnPrivacyChanged → _isPrivacyMode updated + button icon updated.
 /// </summary>
 [Collection("WpfState")]
-public class PrivacyButtonBehaviorTests
+public class PrivacyButtonBehaviorTests : IDisposable
 {
     private static readonly TimeSpan StaTestTimeout = TimeSpan.FromSeconds(15);
+    private readonly string _preferencesPath = TestTempPaths.CreateFilePath(nameof(PrivacyButtonBehaviorTests), "preferences.json");
+
+    public void Dispose() => TestTempPaths.CleanupPath(Path.GetDirectoryName(this._preferencesPath));
 
     [Fact]
     public Task Diagnostic_OnPrivacyChanged_UpdatesIsPrivacyMode_WhenCalledDirectly()
@@ -37,7 +43,7 @@ public class PrivacyButtonBehaviorTests
 
             try
             {
-                var mainWindow = CreateMainWindowForTesting();
+                var mainWindow = this.CreateMainWindowForTesting();
                 SetPrivateField(mainWindow, "PrivacyBtn", new Button());
                 SetPrivateField(mainWindow, "_preferences", new AppPreferences { IsPrivacyMode = false });
                 SetPrivateField(mainWindow, "_isPrivacyMode", false);
@@ -74,7 +80,7 @@ public class PrivacyButtonBehaviorTests
 
             try
             {
-                var mainWindow = CreateMainWindowForTesting();
+                var mainWindow = this.CreateMainWindowForTesting();
                 var privacyBtn = new Button();
                 SetPrivateField(mainWindow, "PrivacyBtn", privacyBtn);
 
@@ -115,7 +121,7 @@ public class PrivacyButtonBehaviorTests
 
             try
             {
-                var mainWindow = CreateMainWindowForTesting();
+                var mainWindow = this.CreateMainWindowForTesting();
                 var privacyBtn = new Button();
                 SetPrivateField(mainWindow, "PrivacyBtn", privacyBtn);
 
@@ -156,7 +162,7 @@ public class PrivacyButtonBehaviorTests
 
             try
             {
-                var mainWindow = CreateMainWindowForTesting();
+                var mainWindow = this.CreateMainWindowForTesting();
                 var privacyBtn = new Button();
                 SetPrivateField(mainWindow, "PrivacyBtn", privacyBtn);
 
@@ -205,7 +211,7 @@ public class PrivacyButtonBehaviorTests
 
             try
             {
-                var mainWindow = CreateMainWindowForTesting();
+                var mainWindow = this.CreateMainWindowForTesting();
                 SetPrivateField(mainWindow, "PrivacyBtn", new Button());
 
                 var privacyHandler = RegisterPrivacyHandler(mainWindow);
@@ -247,10 +253,13 @@ public class PrivacyButtonBehaviorTests
         });
     }
 
-    private static MainWindow CreateMainWindowForTesting()
+    private MainWindow CreateMainWindowForTesting()
     {
         EnsureAppCreated();
         var services = App.Host.Services;
+        var pathProvider = new Mock<IAppPathProvider>(MockBehavior.Strict);
+        pathProvider.Setup(provider => provider.GetPreferencesFilePath()).Returns(this._preferencesPath);
+        var preferencesStore = new UiPreferencesStore(NullLogger<UiPreferencesStore>.Instance, pathProvider.Object);
         var window = new MainWindow(
             skipUiInitialization: true,
             services.GetRequiredService<MainViewModel>(),
@@ -261,7 +270,7 @@ public class PrivacyButtonBehaviorTests
             services.GetRequiredService<GitHubUpdateChecker>(),
             services.GetRequiredService<IDialogService>(),
             services.GetRequiredService<IBrowserService>(),
-            services.GetRequiredService<UiPreferencesStore>());
+            preferencesStore);
 
         EnsureThemeResourcesForTests();
         return window;

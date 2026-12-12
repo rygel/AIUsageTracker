@@ -94,7 +94,8 @@ internal static partial class MainWindowRuntimeLogic
 
     public static ProviderRenderPlan BuildProviderRenderPlan(
         IReadOnlyCollection<ProviderUsage> usages,
-        IEnumerable<string>? hiddenProviderItemIds)
+        IEnumerable<string>? hiddenProviderItemIds,
+        IEnumerable<string>? suppressedProviderIds = null)
     {
         ArgumentNullException.ThrowIfNull(usages);
 
@@ -107,7 +108,7 @@ internal static partial class MainWindowRuntimeLogic
                 Sections: Array.Empty<ProviderSectionLayout>());
         }
 
-        var expandedUsages = BuildMainWindowUsageList(usages, hiddenProviderItemIds);
+        var expandedUsages = BuildMainWindowUsageList(usages, hiddenProviderItemIds, suppressedProviderIds);
         if (expandedUsages.Count == 0)
         {
             return new ProviderRenderPlan(
@@ -127,10 +128,11 @@ internal static partial class MainWindowRuntimeLogic
 
     public static IReadOnlyList<ProviderUsage> BuildMainWindowUsageList(
         IReadOnlyCollection<ProviderUsage> usages,
-        IEnumerable<string>? hiddenItemIds = null)
+        IEnumerable<string>? hiddenItemIds = null,
+        IEnumerable<string>? suppressedProviderIds = null)
     {
         var hiddenIds = hiddenItemIds ?? Array.Empty<string>();
-        var renderPreparation = PrepareForMainWindow(usages, hiddenIds);
+        var renderPreparation = PrepareForMainWindow(usages, hiddenIds, suppressedProviderIds);
         var orderedUsages = renderPreparation.ToList();
         foreach (var usage in orderedUsages)
         {
@@ -142,18 +144,22 @@ internal static partial class MainWindowRuntimeLogic
 
     public static IReadOnlyList<ProviderUsage> PrepareForMainWindow(
         IReadOnlyCollection<ProviderUsage> usages,
-        IEnumerable<string>? hiddenItemIds = null)
+        IEnumerable<string>? hiddenItemIds = null,
+        IEnumerable<string>? suppressedProviderIds = null)
     {
         var hiddenSet = hiddenItemIds != null
             ? new HashSet<string>(hiddenItemIds, StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        var suppressedOwners = (suppressedProviderIds ?? Array.Empty<string>())
+            .Select(ProviderMetadataCatalog.GetProviderOwnerId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var filteredUsages = usages
             .Where(usage =>
             {
                 var id = usage.ProviderId ?? string.Empty;
                 var definition = ProviderMetadataCatalog.Find(id);
-                if (definition == null || !definition.ShowInMainWindow || hiddenSet.Contains(id))
+                if (definition == null || !definition.ShowInMainWindow || hiddenSet.Contains(id) || suppressedOwners.Contains(definition.ProviderId))
                 {
                     return false;
                 }
@@ -353,13 +359,23 @@ internal static partial class MainWindowRuntimeLogic
             tooltipBuilder.AppendLine($"Model provider: {modelProvider}");
         }
 
-        if (usage is ModelScopedProviderUsage m && !string.IsNullOrWhiteSpace(m.ModelName))
+        if (usage is ModelScopedProviderUsage { WindowKind: not WindowKind.None } windowUsage && !string.IsNullOrWhiteSpace(windowUsage.Name))
+        {
+            tooltipBuilder.AppendLine($"Quota window: {windowUsage.Name}");
+        }
+        else if (usage is ModelScopedProviderUsage m && !string.IsNullOrWhiteSpace(m.ModelName))
         {
             tooltipBuilder.AppendLine($"Model: {m.ModelName}");
         }
 
         tooltipBuilder.AppendLine($"Status: {(usage.IsAvailable ? "Active" : "Inactive")}");
-        if (!string.IsNullOrEmpty(usage.Description))
+        if (usage is QuotaProviderUsage quotaUsage && quotaUsage.IsQuotaBased && usage is ModelScopedProviderUsage { WindowKind: not WindowKind.None })
+        {
+            tooltipBuilder.AppendLine(showUsed
+                ? $"Quota: {UsageMath.FormatUsedPercent(quotaUsage.UsedPercent)}"
+                : $"Quota: {UsageMath.FormatRemainingPercent(quotaUsage.RemainingPercent)}");
+        }
+        else if (!string.IsNullOrEmpty(usage.Description))
         {
             if (usage is QuotaProviderUsage q && q.RequestsAvailable > 0)
             {
@@ -375,9 +391,15 @@ internal static partial class MainWindowRuntimeLogic
 
         if (usage is QuotaProviderUsage qReset && qReset.ResetCreditsAvailable.HasValue)
         {
+            var usesWindowScopedResetCredits = ProviderMetadataCatalog.Find(usage.ProviderId ?? string.Empty)?.UsesWindowScopedResetCredits == true;
+            var resetLabel = usesWindowScopedResetCredits
+                ? usage is ModelScopedProviderUsage { CardId: "weekly" }
+                    ? "Weekly reset cards available"
+                    : "5-hour reset cards available"
+                : "Reset credits available";
             tooltipBuilder.AppendLine(
                 CultureInfo.InvariantCulture,
-                $"Reset credits available: {qReset.ResetCreditsAvailable.Value}");
+                $"{resetLabel}: {qReset.ResetCreditsAvailable.Value}");
             if (qReset.ResetCreditExpirationsUtc is { Count: > 0 } expirations)
             {
                 foreach (var expiry in expirations.OrderBy(value => value))
@@ -488,11 +510,14 @@ internal static partial class MainWindowRuntimeLogic
 
         var resetText = FormatTooltipResetText(usage, qUsage.NextResetTime.Value, useRelativeResetTime);
         var label = ResolveResetWindowLabel(usage);
+        var resetAction = usage is ModelScopedProviderUsage { WindowKind: not WindowKind.None }
+            ? "reset expires"
+            : "resets";
         tooltipBuilder.AppendLine();
         tooltipBuilder.AppendLine(
             string.IsNullOrWhiteSpace(label)
                 ? $"Resets: {resetText}"
-                : $"{label} resets: {resetText}");
+                : $"{label} {resetAction}: {resetText}");
     }
 
     private static void AppendWindowLine(

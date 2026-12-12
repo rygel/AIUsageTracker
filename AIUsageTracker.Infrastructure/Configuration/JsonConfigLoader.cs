@@ -69,17 +69,8 @@ public class JsonConfigLoader : IConfigLoader
         await WriteExportPayloadAsync(providersPath, exportProviders).ConfigureAwait(false);
     }
 
-    public async Task<AppPreferences> LoadPreferencesAsync()
-    {
-        var path = this.GetPreferencesPath();
-        if (!File.Exists(path))
-        {
-            return new AppPreferences();
-        }
-
-        var json = await File.ReadAllTextAsync(path).ConfigureAwait(false);
-        return AppPreferences.Deserialize(json);
-    }
+    public Task<AppPreferences> LoadPreferencesAsync() =>
+        PreferencesStore.ReadAsync(this.GetPreferencesPath());
 
     public async Task SavePreferencesAsync(AppPreferences preferences)
     {

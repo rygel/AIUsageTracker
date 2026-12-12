@@ -2,12 +2,9 @@
 // Copyright (c) AIUsageTracker. All rights reserved.
 // </copyright>
 
-using System.Diagnostics;
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using AIUsageTracker.Core.Models;
 using AIUsageTracker.Core.Providers;
 using Microsoft.Extensions.Logging;
@@ -25,8 +22,6 @@ public class ClaudeCodeProvider : ProviderBase
     /// The beta header required for OAuth usage endpoint.
     /// </summary>
     internal const string OAuthBetaHeader = "oauth-2025-04-20";
-
-    private const string MessagesEndpoint = "https://api.anthropic.com/v1/messages";
 
     private readonly ILogger<ClaudeCodeProvider> _logger;
     private readonly HttpClient _httpClient;
@@ -97,117 +92,94 @@ public class ClaudeCodeProvider : ProviderBase
             };
         }
 
-        // Re-read the credentials file to get the freshest OAuth token.
-        // The Claude Code CLI refreshes the token periodically and writes it back
-        // to .credentials.json. Using the stale config.ApiKey would fail once the
-        // token expires (typically within 1 hour).
+        // Prefer the freshest local Claude session over the stored key. The Claude Code CLI
+        // refreshes .credentials.json, and the desktop app keeps its own OAuth session in
+        // config.json (DPAPI-wrapped). The stored key goes stale once either session expires.
         var effectiveApiKey = config.ApiKey;
-        var isOAuthToken = effectiveApiKey.StartsWith("sk-ant-oat", StringComparison.Ordinal);
-        if (isOAuthToken)
+        var cliCredentials = this.ReadCliCredentials();
+        var hasDesktopToken = ClaudeDesktopCredentials.TryGetAccessToken(out var desktopToken, out var desktopExpiresAt);
+
+        var now = DateTime.UtcNow;
+        var candidates = new List<(string Token, DateTime? ExpiresAtUtc)>(2);
+        if (!string.IsNullOrWhiteSpace(cliCredentials.Token))
         {
-            var freshToken = this.ReadFreshOAuthToken();
-            if (!string.IsNullOrEmpty(freshToken))
-            {
-                effectiveApiKey = freshToken;
-            }
+            candidates.Add((cliCredentials.Token, cliCredentials.ExpiresAtUtc));
         }
 
-        // Try OAuth usage endpoint first (for subscription users)
-        try
+        if (hasDesktopToken && !string.IsNullOrWhiteSpace(desktopToken))
         {
-            var oauthUsages = await this.GetUsageFromOAuthAsync(effectiveApiKey, providerLabel).ConfigureAwait(false);
-            if (oauthUsages != null)
-            {
-                return oauthUsages;
-            }
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-        {
-            this._logger.LogDebug(ex, "OAuth usage endpoint not available, trying rate limit headers");
+            candidates.Add((desktopToken, desktopExpiresAt));
         }
 
-        // Skip the API rate-limit probe when the token is an OAuth token — it will
-        // always return 401 because OAuth tokens are not API keys.
-        if (!isOAuthToken)
+        if (candidates.Count > 0)
         {
-            try
-            {
-                var apiUsage = await this.GetUsageFromApiAsync(effectiveApiKey, providerLabel).ConfigureAwait(false);
-                if (apiUsage != null)
-                {
-                    return new[] { apiUsage };
-                }
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-            {
-                this._logger.LogWarning(ex, "Failed to get Claude usage from API, falling back to CLI");
-            }
+            var best = candidates
+                .OrderByDescending(candidate => candidate.ExpiresAtUtc is null || candidate.ExpiresAtUtc > now)
+                .ThenByDescending(candidate => candidate.ExpiresAtUtc ?? DateTime.MaxValue)
+                .First();
+            effectiveApiKey = best.Token;
+            this._logger.LogDebug("Using a refreshed Claude OAuth token ({Length} chars)", best.Token.Length);
         }
 
-        // Fall back to CLI if API fails
-        return await this.GetUsageFromCliAsync(providerLabel).ConfigureAwait(false);
+        return await this.GetUsageFromOAuthAsync(effectiveApiKey, providerLabel, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Gets usage information from the OAuth usage endpoint for subscription users.
-    /// </summary>
-    /// <param name="accessToken">The OAuth access token from credentials file.</param>
-    /// <returns>Provider usages if successful, null otherwise.</returns>
-    internal async Task<IEnumerable<ProviderUsage>?> GetUsageFromOAuthAsync(string accessToken, string providerLabel)
+    internal async Task<IEnumerable<ProviderUsage>> GetUsageFromOAuthAsync(
+        string accessToken,
+        string providerLabel,
+        CancellationToken cancellationToken = default)
     {
         try
         {
-            var (statusCode, responseBody) = await this.SendOAuthRequestAsync(accessToken).ConfigureAwait(false);
+            using var request = CreateBearerRequest(HttpMethod.Get, OAuthUsageEndpoint, accessToken);
+            request.Headers.Add("anthropic-beta", OAuthBetaHeader);
 
-            if (statusCode == System.Net.HttpStatusCode.TooManyRequests)
+            using var response = await this._httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var statusCode = (int)response.StatusCode;
+            if (!response.IsSuccessStatusCode)
             {
-                this._logger.LogDebug("OAuth usage endpoint returned 429, retrying once after 2s");
-                await Task.Delay(2000).ConfigureAwait(false);
-                (statusCode, responseBody) = await this.SendOAuthRequestAsync(accessToken).ConfigureAwait(false);
+                return this.UsageUnavailable(
+                    providerLabel,
+                    response.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+                        ? "Claude usage endpoint rate limited"
+                        : "Claude usage endpoint unavailable",
+                    statusCode,
+                    body);
             }
 
-            if ((int)statusCode < 200 || (int)statusCode >= 300)
-            {
-                this._logger.LogDebug("OAuth usage endpoint returned {StatusCode}: {Body}", statusCode, responseBody);
-                return null;
-            }
-
-            var usageResponse = JsonSerializer.Deserialize<OAuthUsageResponse>(responseBody);
-            if (usageResponse == null)
-            {
-                this._logger.LogWarning("Failed to deserialize OAuth usage response");
-                return null;
-            }
-
-            return this.ParseOAuthUsageResponse(usageResponse, responseBody, (int)statusCode, providerLabel);
+            var usage = JsonSerializer.Deserialize<OAuthUsageResponse>(body);
+            return usage == null
+                ? this.UsageUnavailable(providerLabel, "Claude usage response was empty", statusCode, body)
+                : this.ParseOAuthUsageResponse(usage, body, statusCode, providerLabel);
         }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException ||
+            (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            this._logger.LogDebug(ex, "OAuth usage endpoint request failed");
-            return null;
-        }
-        catch (JsonException ex)
-        {
-            this._logger.LogWarning(ex, "Failed to parse OAuth usage response");
-            return null;
+            this._logger.LogDebug(ex, "Claude usage refresh failed");
+            return this.UsageUnavailable(providerLabel, "Claude usage refresh failed");
         }
     }
 
-    private async Task<(System.Net.HttpStatusCode StatusCode, string Body)> SendOAuthRequestAsync(string accessToken)
+    private StatusProviderUsage[] UsageUnavailable(string providerLabel, string description, int statusCode = 0, string? body = null)
     {
-        var request = CreateBearerRequest(HttpMethod.Get, OAuthUsageEndpoint, accessToken);
-        request.Headers.Add("anthropic-beta", OAuthBetaHeader);
-
-        using var response = await this._httpClient.SendAsync(request).ConfigureAwait(false);
-        var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return (response.StatusCode, body);
+        return new[]
+        {
+            new StatusProviderUsage
+            {
+                ProviderId = this.ProviderId,
+                ProviderName = providerLabel,
+                IsAvailable = false,
+                State = ProviderUsageState.Unavailable,
+                Description = description,
+                HttpStatus = statusCode,
+                RawJson = body,
+                FailureContext = statusCode >= 400 ? HttpFailureContext.FromHttpStatus(statusCode, description) : null,
+            },
+        };
     }
 
-    /// <summary>
-    /// Re-reads the OAuth access token from ~/.claude/.credentials.json.
-    /// The Claude Code CLI refreshes this file when the token expires.
-    /// </summary>
-    private string? ReadFreshOAuthToken()
+    private (string? Token, DateTime? ExpiresAtUtc) ReadCliCredentials()
     {
         try
         {
@@ -218,7 +190,7 @@ public class ClaudeCodeProvider : ProviderBase
 
             if (!File.Exists(credentialsPath))
             {
-                return null;
+                return (null, null);
             }
 
             var json = File.ReadAllText(credentialsPath);
@@ -226,27 +198,36 @@ public class ClaudeCodeProvider : ProviderBase
 
             if (!doc.RootElement.TryGetProperty("claudeAiOauth", out var oauth))
             {
-                return null;
+                return (null, null);
             }
 
             if (!oauth.TryGetProperty("accessToken", out var tokenElement))
             {
-                return null;
+                return (null, null);
             }
 
             var token = tokenElement.GetString();
             if (string.IsNullOrWhiteSpace(token))
             {
-                return null;
+                return (null, null);
+            }
+
+            DateTime? expiresAtUtc = null;
+            if (oauth.TryGetProperty("expiresAt", out var expiresElement)
+                && expiresElement.ValueKind == JsonValueKind.Number
+                && expiresElement.TryGetInt64(out var expiresAtMillis)
+                && expiresAtMillis > 0)
+            {
+                expiresAtUtc = DateTimeOffset.FromUnixTimeMilliseconds(expiresAtMillis).UtcDateTime;
             }
 
             this._logger.LogDebug("Re-read fresh OAuth token from credentials file ({Length} chars)", token.Length);
-            return token;
+            return (token, expiresAtUtc);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             this._logger.LogDebug(ex, "Failed to re-read OAuth token from credentials file");
-            return null;
+            return (null, null);
         }
     }
 
@@ -363,228 +344,6 @@ public class ClaudeCodeProvider : ProviderBase
         return results;
     }
 
-    private async Task<ProviderUsage?> GetUsageFromApiAsync(string apiKey, string providerLabel)
-    {
-        try
-        {
-            // Make a test request to get rate limit headers
-            // Note: Anthropic API doesn't have a usage endpoint, so we use rate limits from headers
-            using var testRequest = new HttpRequestMessage(HttpMethod.Post, MessagesEndpoint);
-            testRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-            testRequest.Headers.Add("anthropic-version", "2023-06-01");
-            testRequest.Content = new StringContent("{\"model\":\"claude-sonnet-4-20250514\",\"max_tokens\":1,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}", System.Text.Encoding.UTF8, "application/json");
-
-            using var testResponse = await this._httpClient.SendAsync(testRequest).ConfigureAwait(false);
-            var responseBody = await testResponse.Content.ReadAsStringAsync().ConfigureAwait(false);
-
-            // Extract rate limit information from headers
-            var rateLimitHeaders = ExtractRateLimitInfo(testResponse.Headers);
-
-            // Log response for debugging
-            this._logger.LogDebug("Claude API test call: Status={StatusCode}, RPM={RequestsRemaining}/{RequestsLimit}", testResponse.StatusCode, rateLimitHeaders.RequestsRemaining, rateLimitHeaders.RequestsLimit);
-
-            // Even if the request fails (e.g., 429 rate limited), we can still get rate limit headers
-            if (rateLimitHeaders.RequestsLimit > 0)
-            {
-                // Calculate usage percentage based on rate limits
-                double usagePercentage = 0;
-                string? warningMessage = null;
-
-                // Calculate percentage: (limit - remaining) / limit * 100
-                var used = rateLimitHeaders.RequestsLimit - rateLimitHeaders.RequestsRemaining;
-                usagePercentage = (used / (double)rateLimitHeaders.RequestsLimit) * 100.0;
-
-                // Determine warning level
-                if (usagePercentage >= 90)
-                {
-                    warningMessage = "⚠️ CRITICAL: Approaching rate limit!";
-                }
-                else if (usagePercentage >= 70)
-                {
-                    warningMessage = "⚠️ WARNING: High usage";
-                }
-
-                // Build description with rate limit info
-                var description = $"Tier: {rateLimitHeaders.GetTierName()} | RPM: {rateLimitHeaders.RequestsRemaining.ToString(CultureInfo.InvariantCulture)}/{rateLimitHeaders.RequestsLimit.ToString(CultureInfo.InvariantCulture)} | Tokens/min: {rateLimitHeaders.InputTokensRemaining.ToString(CultureInfo.InvariantCulture)}/{rateLimitHeaders.InputTokensLimit.ToString(CultureInfo.InvariantCulture)}";
-
-                return new QuotaProviderUsage
-                {
-                    ProviderId = this.ProviderId,
-                    ProviderName = providerLabel,
-                    UsedPercent = usagePercentage,
-                    RequestsUsed = 0, // Anthropic doesn't provide cost via API
-                    RequestsAvailable = 0,
-                    IsQuotaBased = false,
-                    PlanType = this.Definition.PlanType,
-                    IsAvailable = true,
-                    Description = description,
-                    AccountName = warningMessage ?? string.Empty, // Using AccountName to carry warning state
-                    RawJson = responseBody,
-                    HttpStatus = (int)testResponse.StatusCode,
-                };
-            }
-
-            // No rate limit headers found
-            return null;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-        {
-            this._logger.LogError(ex, "Error calling Anthropic API");
-            return null;
-        }
-    }
-
-    private static RateLimitInfo ExtractRateLimitInfo(System.Net.Http.Headers.HttpResponseHeaders headers)
-    {
-        return new RateLimitInfo
-        {
-            RequestsLimit = (int)(TryGetHeaderDouble(headers, "anthropic-ratelimit-requests-limit") ?? 0),
-            RequestsRemaining = (int)(TryGetHeaderDouble(headers, "anthropic-ratelimit-requests-remaining") ?? 0),
-            InputTokensLimit = (int)(TryGetHeaderDouble(headers, "anthropic-ratelimit-input-tokens-limit") ?? 0),
-            InputTokensRemaining = (int)(TryGetHeaderDouble(headers, "anthropic-ratelimit-input-tokens-remaining") ?? 0),
-        };
-    }
-
-    private async Task<IEnumerable<ProviderUsage>> GetUsageFromCliAsync(string providerLabel)
-    {
-        return await Task.Run(async () =>
-        {
-            try
-            {
-                var startInfo = new ProcessStartInfo
-                {
-                    FileName = "claude",
-                    Arguments = "usage",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-
-                using var process = Process.Start(startInfo);
-                if (process == null)
-                {
-                    // CLI not found, but key is configured - show as available
-                    return new[]
-                    {
-                        new StatusProviderUsage
-                    {
-                        ProviderId = this.ProviderId,
-                        ProviderName = providerLabel,
-                        IsAvailable = true,
-                        Description = "Connected (API key configured)",
-                        RawJson = "{\"source\":\"claude-cli\",\"status\":\"process_start_failed\"}",
-                        HttpStatus = 503,
-                    },
-                    };
-                }
-
-                var outputTask = process.StandardOutput.ReadToEndAsync();
-                var errorTask = process.StandardError.ReadToEndAsync();
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                try
-                {
-                    await process.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException ex)
-                {
-                    this._logger.LogWarning(ex, "Claude Code CLI timed out");
-                }
-
-                var output = await outputTask.ConfigureAwait(false);
-                var error = await errorTask.ConfigureAwait(false);
-
-                if (process.ExitCode != 0)
-                {
-                    this._logger.LogWarning("Claude Code CLI failed: {Error}", error);
-
-                    // CLI failed, but key is configured - show as available
-                    return new[]
-                    {
-                        new StatusProviderUsage
-                    {
-                        ProviderId = this.ProviderId,
-                        ProviderName = providerLabel,
-                        IsAvailable = true,
-                        Description = "Connected (API key configured)",
-                        RawJson = string.IsNullOrWhiteSpace(error) ? "{\"source\":\"claude-cli\",\"status\":\"failed\"}" : error,
-                        HttpStatus = 500,
-                    },
-                    };
-                }
-
-                return new[] { this.ParseCliOutput(output, providerLabel) };
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
-            {
-                this._logger.LogError(ex, "Failed to run Claude Code CLI");
-
-                // Exception occurred, but key is configured - show as available
-                return new[]
-                {
-                    new StatusProviderUsage
-                {
-                    ProviderId = this.ProviderId,
-                    ProviderName = providerLabel,
-                    IsAvailable = true,
-                    Description = "Connected (API key configured)",
-                    RawJson = ex.ToString(),
-                    HttpStatus = 500,
-                },
-                };
-            }
-        }).ConfigureAwait(false);
-    }
-
-    private ProviderUsage ParseCliOutput(string output, string providerLabel)
-    {
-        // Parse Claude Code usage output
-        double currentUsage = 0;
-        double budgetLimit = 0;
-
-        var usageMatch = Regex.Match(output, @"Current Usage[:\s]+\$?(?<usage>[0-9.]+)", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
-        if (usageMatch.Success)
-        {
-            double.TryParse(usageMatch.Groups["usage"].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out currentUsage);
-        }
-
-        var budgetMatch = Regex.Match(output, @"Budget Limit[:\s]+\$?(?<budget>[0-9.]+)", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
-        if (budgetMatch.Success)
-        {
-            double.TryParse(budgetMatch.Groups["budget"].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out budgetLimit);
-        }
-
-        var remainingMatch = Regex.Match(output, @"Remaining[:\s]+\$?(?<remaining>[0-9.]+)", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
-        if (remainingMatch.Success && budgetLimit is 0)
-        {
-            double remaining;
-            if (double.TryParse(remainingMatch.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out remaining))
-            {
-                budgetLimit = currentUsage + remaining;
-            }
-        }
-
-        double usagePercentage = budgetLimit > 0 ? (currentUsage / budgetLimit) * 100.0 : 0;
-
-        return new QuotaProviderUsage
-        {
-            ProviderId = this.ProviderId,
-            ProviderName = providerLabel,
-            UsedPercent = Math.Min(usagePercentage, 100),
-            RequestsUsed = currentUsage,
-            RequestsAvailable = budgetLimit,
-            IsCurrencyUsage = true,
-            IsQuotaBased = false,
-            PlanType = this.Definition.PlanType,
-            IsAvailable = true,
-            Description = budgetLimit > 0
-                ? $"${currentUsage.ToString("F2", CultureInfo.InvariantCulture)} used of ${budgetLimit.ToString("F2", CultureInfo.InvariantCulture)} limit"
-                : $"${currentUsage.ToString("F2", CultureInfo.InvariantCulture)} used",
-            RawJson = output,
-            HttpStatus = 200,
-        };
-    }
-
     /// <summary>
     /// Response model for the OAuth usage endpoint.
     /// </summary>
@@ -634,33 +393,5 @@ public class ClaudeCodeProvider : ProviderBase
     {
         [JsonPropertyName("is_enabled")]
         public bool IsEnabled { get; set; }
-    }
-
-    private sealed class RateLimitInfo
-    {
-        public int RequestsLimit { get; set; }
-
-        public int RequestsRemaining { get; set; }
-
-        public int InputTokensLimit { get; set; }
-
-        public int InputTokensRemaining { get; set; }
-
-        public string GetTierName()
-        {
-            // Determine tier based on request limits
-            // Tier 1: 50 RPM
-            // Tier 2: 1,000 RPM
-            // Tier 3: 2,000 RPM
-            // Tier 4: 4,000 RPM
-            return this.RequestsLimit switch
-            {
-                <= 50 => "Tier 1",
-                <= 1000 => "Tier 2",
-                <= 2000 => "Tier 3",
-                <= 4000 => "Tier 4",
-                _ => "Custom",
-            };
-        }
     }
 }

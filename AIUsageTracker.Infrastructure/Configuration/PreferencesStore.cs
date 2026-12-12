@@ -30,27 +30,37 @@ public class PreferencesStore
         this._pathProvider = pathProvider;
     }
 
-    public async Task<AppPreferences> LoadAsync()
-    {
-        var path = this.GetPreferencesPath();
-        if (!File.Exists(path))
-        {
-            return new AppPreferences();
-        }
+    public Task<AppPreferences> LoadAsync() => ReadAsync(this.GetPreferencesPath());
 
-        try
+    internal static async Task<AppPreferences> ReadAsync(string path)
+    {
+        const int maxAttempts = 4;
+        for (var attempt = 1; ; attempt++)
         {
-#pragma warning disable MA0004
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-#pragma warning restore MA0004
-            using var reader = new StreamReader(stream);
-            var json = await reader.ReadToEndAsync().ConfigureAwait(false);
-            return AppPreferences.Deserialize(json);
-        }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-        {
-            this._logger.LogWarning(ex, "Failed to load preferences from {Path}", path);
-            return new AppPreferences();
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                var json = await reader.ReadToEndAsync().ConfigureAwait(false);
+                return AppPreferences.Deserialize(json);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                if (File.Exists(path + ".bak"))
+                {
+                    throw new IOException($"Settings file '{path}' is missing. A backup exists at '{path}.bak'.", ex);
+                }
+
+                return new AppPreferences();
+            }
+            catch (IOException) when (attempt < maxAttempts)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt)).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                throw new IOException($"Could not read settings file '{path}': {ex.Message}", ex);
+            }
         }
     }
 

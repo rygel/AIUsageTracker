@@ -20,5 +20,7 @@ public class ProviderInfo
 
     public double LatestUsage { get; set; }
 
+    public bool LatestUsageAvailable { get; set; }
+
     public DateTime? NextResetTime { get; set; }
 }

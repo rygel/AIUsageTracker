@@ -2,38 +2,71 @@
 
 ## [Unreleased]
 
-## [2.4.6] - 2026-07-27
+## [2.4.7] - 2026-12-12
 
-Stable release consolidating `2.4.6-beta.1` and `2.4.6-beta.2`. Recommended upgrade for all users — most importantly anyone with `IsPrivacyMode=true` was missing `raw_snapshots` writes for the entire duration privacy mode was enabled, and Z.AI users were seeing their weekly GLM quota silently dropped behind a fresh 5h window.
+Stable release consolidating `2.4.7-beta.1` through `2.4.7-beta.4` and the `2.4.6` stable fixes.
 
 ### Fixed
 
-- **Z.AI provider stops "Temporarily paused" loop on inactive quota windows** — when the Z.AI API returns HTTP 200 with `{"code":200,"msg":"Operation successful","data":{},"success":true}` (no active 5-hour rolling window yet), the provider now surfaces a successful "Quota window inactive (5h rolling)" card instead of opening the circuit breaker after 15 empty-data failures.
-- **Privacy mode no longer silently disables `raw_snapshots` writes** — the audit trail of provider response bodies is now stored continuously regardless of the UI privacy setting. Privacy mode is documented in `AGENTS.md` as UI-only (it redacts `AccountName` and `ConfigKey` for display, but never suppresses database recording). Previously, any user with `IsPrivacyMode=true` had a complete snapshot gap for the entire duration privacy mode was enabled (e.g. a 4-day gap with zero snapshots for any provider).
+- **A provider that is failing right now no longer shows yesterday's percentages as current usage** - the monitor feed based a provider's availability on any older window row that happened to be available, so a provider whose newest refresh failed kept reporting its last known values with a fresh timestamp. Availability and state now come from the newest refresh attempt; the last known reading stays in the description with its real age, and the card reports the failure instead of a stale bar.
+- **Claude quota is read from the Claude Desktop app session** - the desktop app keeps its OAuth session in `%APPDATA%\Claude\config.json`, encrypted with an OSCrypt key that DPAPI wraps for the signed-in user. A desktop-only install has no `.claude/.credentials.json`, which previously left Claude quota unavailable until the CLI was signed in. The provider now uses the freshest local session, preferring an unexpired token with the `claude_code` scope.
+- **Reliability analytics keeps failed samples again** - uptime and failure rate were computed from successful polls only, which reported a 0% failure rate; failed polls are part of the reliability window.
+- **Web Providers query returns the availability flag** - the latest-row subquery did not expose `is_available`, so the Providers page failed against a real database.
+- **Unavailable samples no longer skew web summaries and charts** - history samples, the usage summary, and provider charts use available readings only, while failed polls remain in reliability history.
+
+## [2.4.7-beta.4] - 2026-12-11
+
+### Fixed
+
+- A locked preferences file is retried briefly. If it is still unreadable, startup stops with an error and preserves the file.
+- Suppressed providers stay out of quota refreshes and cached cards in the desktop window.
+- Claude quota refresh reads usage metadata without launching Claude Code or sending a model prompt.
+
+## [2.4.7-beta.3] - 2026-09-11
+
+### Fixed
+
+- **Z.ai Coding Plan now shows real expiring reset cards** — the tracker reads the signed-in ZCode reset-card status separately from normal quota windows, then shows the available 5-hour and weekly card counts and every card expiry in the matching plan tooltip. Reset cards are read-only; the tracker never spends one.
+
+## [2.4.7-beta.2] - 2026-09-11
+
+### Fixed
+
+- **Z.ai Coding Plan reset tooltips are explicit per window** — each 5-hour or weekly quota card now identifies its quota window, available quota, and reset expiry time in the tooltip.
+
+## [2.4.7-beta.1] - 2026-09-10
+
+### Fixed
+
+- **Z.AI quota resets are detected per window** — the 5-hour and weekly Coding Plan quotas now retain independent history, so a weekly reset is recorded and notified correctly without being mixed with the 5-hour rolling window.
+
+## [2.4.6] - 2026-07-27
+
+Stable release consolidating `2.4.6-beta.1` and `2.4.6-beta.2`. Recommended upgrade for all users ΓÇö most importantly anyone with `IsPrivacyMode=true` was missing `raw_snapshots` writes for the entire duration privacy mode was enabled, and Z.AI users were seeing their weekly GLM quota silently dropped behind a fresh 5h window.
+
+### Fixed
+
+- **Z.AI provider stops "Temporarily paused" loop on inactive quota windows** ΓÇö when the Z.AI API returns HTTP 200 with `{"code":200,"msg":"Operation successful","data":{},"success":true}` (no active 5-hour rolling window yet), the provider now surfaces a successful "Quota window inactive (5h rolling)" card instead of opening the circuit breaker after 15 empty-data failures.
+- **Privacy mode no longer silently disables `raw_snapshots` writes** ΓÇö the audit trail of provider response bodies is now stored continuously regardless of the UI privacy setting. Privacy mode is documented in `AGENTS.md` as UI-only (it redacts `AccountName` and `ConfigKey` for display, but never suppresses database recording). Previously, any user with `IsPrivacyMode=true` had a complete snapshot gap for the entire duration privacy mode was enabled (e.g. a 4-day gap with zero snapshots for any provider).
+
+### Added
+
+- **Z.AI provider surfaces the weekly GLM quota** ΓÇö Z.AI's live API (since 2026-07-24) returns a third limit entry for a 1-week rolling `TOKENS_LIMIT` (`unit=6, number=1`) that the provider was previously silently dropping. The provider now classifies each `TOKENS_LIMIT` window by its `(unit, number)` pair and emits a separate card per window: a 5-hour rolling burst (`5h`) and a 1-week rolling weekly quota (`Weekly`). Each window card carries its own `WindowKind`, `PeriodDuration`, `CardId`, `GroupId`, and `NextResetTime`. The weekly card surfaces what's previously been hidden ΓÇö your real weekly GLM quota (e.g. at 100% when the 5h window is fresh, the UI no longer falsely shows full quota available).
+- **Z.AI provider uses `QuotaWindowDefinition` declarations** ΓÇö `ZaiProvider.StaticDefinition` now declares the two `QuotaWindow` entries (5h + Weekly) so the rendering layer can drive card display from declaration rather than parsing the live response shape at runtime.
+
+## [2.4.6-beta.2] - 2026-07-27
 
 ### Added
 
 - **Z.AI provider surfaces the weekly GLM quota** — Z.AI's live API (since 2026-07-24) returns a third limit entry for a 1-week rolling `TOKENS_LIMIT` (`unit=6, number=1`) that the provider was previously silently dropping. The provider now classifies each `TOKENS_LIMIT` window by its `(unit, number)` pair and emits a separate card per window: a 5-hour rolling burst (`5h`) and a 1-week rolling weekly quota (`Weekly`). Each window card carries its own `WindowKind`, `PeriodDuration`, `CardId`, `GroupId`, and `NextResetTime`. The weekly card surfaces what's previously been hidden — your real weekly GLM quota (e.g. at 100% when the 5h window is fresh, the UI no longer falsely shows full quota available).
 - **Z.AI provider uses `QuotaWindowDefinition` declarations** — `ZaiProvider.StaticDefinition` now declares the two `QuotaWindow` entries (5h + Weekly) so the rendering layer can drive card display from declaration rather than parsing the live response shape at runtime.
 
-## [2.4.5] - 2026-07-19
-
-### Added
-
-- **OpenAI reset-credit expiration dates in the usage tooltip** — hover over the OpenAI (Codex) usage card to see every available reset credit's expiration, ordered soonest-first and displayed in local date and time with a relative countdown.
+## [2.4.6-beta.1] - 2026-07-23
 
 ### Fixed
 
-- **Reset-credit expirations now survive the complete application pipeline** — dates from OpenAI's reset-credit detail endpoint are preserved through Monitor processing, SQLite history, grouped API serialization, and desktop tooltip rendering, including after refresh or restart.
-
-### Security
-
-- **Updated the SQLite dependency chain** — `Microsoft.Data.Sqlite` is now `10.0.10`, with the native SQLite bundle pinned to `2.1.12`, removing the resolved dependency affected by high-severity advisory `CVE-2025-6965`.
-
-### Changed
-
-- **Added a changed-file analyzer gate and current cleanup work packages** — new C# commits are checked for formatting and analyzer regressions before the Release build and core test gates run.
-- **Removed redundant framework package references** — .NET framework assemblies now provide JSON, hosting, HTTP, and drawing APIs without duplicate direct package references.
+- **Z.AI provider stops "Temporarily paused" loop on inactive quota windows** — when the Z.AI API returns HTTP 200 with `{"code":200,"msg":"Operation successful","data":{},"success":true}` (no active 5-hour rolling window yet), the provider now surfaces a successful "Quota window inactive (5h rolling)" card instead of opening the circuit breaker after 15 empty-data failures.
+- **Privacy mode no longer silently disables `raw_snapshots` writes** — the audit trail of provider response bodies is now stored continuously regardless of the UI privacy setting. Privacy mode is documented in `AGENTS.md` as UI-only (it redacts `AccountName` and `ConfigKey` for display, but never suppresses database recording). Previously, any user with `IsPrivacyMode=true` had a complete snapshot gap for the entire duration privacy mode was enabled (e.g. a 4-day gap with zero snapshots for any provider).
 
 ## [2.4.5-beta.5] - 2026-07-19
 

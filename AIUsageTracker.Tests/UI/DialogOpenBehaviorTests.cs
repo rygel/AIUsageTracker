@@ -10,18 +10,24 @@ using AIUsageTracker.Core.Interfaces;
 using AIUsageTracker.Core.Models;
 using AIUsageTracker.Infrastructure.MonitorClient;
 using AIUsageTracker.Infrastructure.Services;
+using AIUsageTracker.Tests.Infrastructure;
 using AIUsageTracker.UI.Slim;
 using AIUsageTracker.UI.Slim.Services;
 using AIUsageTracker.UI.Slim.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace AIUsageTracker.Tests.UI;
 
 [Collection("WpfState")]
-public class DialogOpenBehaviorTests
+public class DialogOpenBehaviorTests : IDisposable
 {
     private static readonly TimeSpan StaTestTimeout = TimeSpan.FromSeconds(15);
+    private readonly string _preferencesPath = TestTempPaths.CreateFilePath(nameof(DialogOpenBehaviorTests), "preferences.json");
+
+    public void Dispose() => TestTempPaths.CleanupPath(Path.GetDirectoryName(this._preferencesPath));
 
     [Fact]
     public Task OpenSettingsDialogAsync_ShowsOwnedDialog_WithoutTopmostToggleAsync()
@@ -29,7 +35,7 @@ public class DialogOpenBehaviorTests
         return RunInStaAsync(async () =>
         {
             var dialogService = new TestDialogService();
-            var mainWindow = CreateMainWindowForTesting(dialogService);
+            var mainWindow = this.CreateMainWindowForTesting(dialogService);
             var shown = 0;
 
             mainWindow.Show();
@@ -59,7 +65,7 @@ public class DialogOpenBehaviorTests
         return RunInStaAsync(() =>
         {
             var app = Application.Current as App ?? new App();
-            var mainWindow = CreateMainWindowForTesting();
+            var mainWindow = this.CreateMainWindowForTesting();
             var infoDialog = new Window();
             var shown = 0;
 
@@ -89,7 +95,7 @@ public class DialogOpenBehaviorTests
             {
                 ShowSettingsAsyncHandler = _ => Task.FromResult<bool?>(false),
             };
-            var mainWindow = CreateMainWindowForTesting(dialogService);
+            var mainWindow = this.CreateMainWindowForTesting(dialogService);
 
             mainWindow.Show();
 
@@ -124,7 +130,7 @@ public class DialogOpenBehaviorTests
         return RunInStaAsync(() =>
         {
             var preferences = new AppPreferences { ShowUsedPercentages = true };
-            var mainWindow = CreateMainWindowForTesting();
+            var mainWindow = this.CreateMainWindowForTesting();
 #pragma warning disable SYSLIB0050
             var settingsWindow = (SettingsWindow)FormatterServices.GetUninitializedObject(typeof(SettingsWindow));
 #pragma warning restore SYSLIB0050
@@ -210,18 +216,8 @@ public class DialogOpenBehaviorTests
             {
                 ShowSettingsAsyncHandler = _ => Task.FromResult<bool?>(true),
             };
-            var mainWindow = CreateMainWindowForTesting(dialogService);
+            var mainWindow = this.CreateMainWindowForTesting(dialogService);
             var preferencesStore = Assert.IsType<UiPreferencesStore>(GetPrivateField(mainWindow, "_preferencesStore"));
-            var pathOverrideMethod = typeof(UiPreferencesStore).GetMethod(
-                "SetPreferencesPathOverrideForTesting",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(pathOverrideMethod);
-
-            var tempPreferencesPath = Path.Combine(
-                Path.GetTempPath(),
-                $"aiusagetracker-prefs-{Guid.NewGuid():N}.json");
-
-            pathOverrideMethod.Invoke(preferencesStore, new object?[] { tempPreferencesPath });
 
             try
             {
@@ -253,11 +249,6 @@ public class DialogOpenBehaviorTests
             }
             finally
             {
-                if (File.Exists(tempPreferencesPath))
-                {
-                    File.Delete(tempPreferencesPath);
-                }
-
                 if (mainWindow.Dispatcher.CheckAccess())
                 {
                     mainWindow.Close();
@@ -266,10 +257,13 @@ public class DialogOpenBehaviorTests
         });
     }
 
-    private static MainWindow CreateMainWindowForTesting(IDialogService? dialogService = null, IBrowserService? browserService = null)
+    private MainWindow CreateMainWindowForTesting(IDialogService? dialogService = null, IBrowserService? browserService = null)
     {
         EnsureAppCreated();
         var services = App.Host.Services;
+        var pathProvider = new Mock<IAppPathProvider>(MockBehavior.Strict);
+        pathProvider.Setup(provider => provider.GetPreferencesFilePath()).Returns(this._preferencesPath);
+        var preferencesStore = new UiPreferencesStore(NullLogger<UiPreferencesStore>.Instance, pathProvider.Object);
 
         return new MainWindow(
             skipUiInitialization: true,
@@ -281,7 +275,7 @@ public class DialogOpenBehaviorTests
             services.GetRequiredService<GitHubUpdateChecker>(),
             dialogService ?? services.GetRequiredService<IDialogService>(),
             browserService ?? services.GetRequiredService<IBrowserService>(),
-            services.GetRequiredService<UiPreferencesStore>());
+            preferencesStore);
     }
 
     private static App EnsureAppCreated()

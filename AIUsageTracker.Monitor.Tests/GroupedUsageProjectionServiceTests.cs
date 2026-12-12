@@ -366,7 +366,9 @@ public sealed class GroupedUsageProjectionServiceTests
         var snapshot = GroupedUsageProjectionService.Build(usages);
         var provider = Assert.Single(snapshot.Providers);
         Assert.Equal("claude-code", provider.ProviderId);
-        Assert.True(provider.IsAvailable); // older row is available
-        Assert.Equal(20, provider.UsedPercent);
+        Assert.Equal(20, provider.UsedPercent); // last known value is kept
+        Assert.False(provider.IsAvailable); // the newest attempt failed
+        Assert.Contains("newer row", provider.Description, StringComparison.Ordinal);
+        Assert.Contains("older row", provider.Description, StringComparison.Ordinal);
     }
 }

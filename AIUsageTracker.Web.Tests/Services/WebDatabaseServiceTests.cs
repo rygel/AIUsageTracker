@@ -64,8 +64,8 @@ public class WebDatabaseServiceTests
         var service = this.CreateService(databasePath, cache);
 
         var summary = await service.GetUsageSummaryAsync();
-        Assert.AreEqual(2, summary.ProviderCount);
-        Assert.AreEqual(65.0, summary.AverageUsage, 0.01);
+        Assert.AreEqual(1, summary.ProviderCount); // the 'down' provider must not skew the summary
+        Assert.AreEqual(10.0, summary.AverageUsage, 0.01);
 
         var unavailableService = this.CreateService(
             Path.Combine(this._tempDirectory, "missing-after-cache.db"),

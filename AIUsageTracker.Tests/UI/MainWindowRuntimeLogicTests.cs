@@ -13,6 +13,22 @@ namespace AIUsageTracker.Tests.UI;
 public sealed class MainWindowRuntimeLogicTests
 {
     [Fact]
+    public void BuildMainWindowUsageList_HidesCachedUsageForSuppressedProviderAliases()
+    {
+        var usages = new ProviderUsage[]
+        {
+            new StatusProviderUsage { ProviderId = GeminiProvider.StaticDefinition.ProviderId },
+            new StatusProviderUsage { ProviderId = ClaudeCodeProvider.StaticDefinition.ProviderId },
+        };
+
+        var visible = MainWindowRuntimeLogic.BuildMainWindowUsageList(
+            usages,
+            suppressedProviderIds: GeminiProvider.StaticDefinition.AdditionalHandledProviderIds);
+
+        Assert.Equal(ClaudeCodeProvider.StaticDefinition.ProviderId, Assert.Single(visible).ProviderId);
+    }
+
+    [Fact]
     public void CreatePollingRefreshDecision_BelowCooldown_DoesNotTriggerRefresh()
     {
         var now = new DateTime(2026, 3, 21, 12, 0, 0);
@@ -285,6 +301,60 @@ public sealed class MainWindowRuntimeLogicTests
 
         Assert.NotNull(tooltip);
         Assert.Contains($"5h resets: {UsageMath.FormatAbsoluteDate(reset)}", tooltip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildTooltipContent_ZaiFreshFiveHourWindow_IncludesItsResetLine()
+    {
+        var reset = new DateTime(2026, 4, 18, 10, 30, 0, DateTimeKind.Utc);
+        var usage = new ModelScopedProviderUsage
+        {
+            ProviderId = "zai-coding-plan",
+            ProviderName = "5h",
+            ModelName = "5h",
+            CardId = "5h",
+            Name = "5h",
+            WindowKind = WindowKind.Burst,
+            IsAvailable = true,
+            IsQuotaBased = true,
+            PlanType = PlanType.Coding,
+            UsedPercent = 0,
+            NextResetTime = reset,
+        };
+
+        var tooltip = MainWindowRuntimeLogic.BuildTooltipContent(usage, usage.ProviderName!, useRelativeResetTime: false);
+
+        Assert.NotNull(tooltip);
+        Assert.Contains("Quota window: 5h", tooltip, StringComparison.Ordinal);
+        Assert.Contains("Quota: 100% remaining", tooltip, StringComparison.Ordinal);
+        Assert.Contains($"5h reset expires: {UsageMath.FormatAbsoluteDate(reset)}", tooltip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildTooltipContent_ZaiWeeklyWindow_IncludesItsQuotaAndExpiry()
+    {
+        var reset = new DateTime(2026, 4, 22, 15, 45, 0, DateTimeKind.Utc);
+        var usage = new ModelScopedProviderUsage
+        {
+            ProviderId = "zai-coding-plan",
+            ProviderName = "Weekly",
+            ModelName = "Weekly",
+            CardId = "weekly",
+            Name = "Weekly",
+            WindowKind = WindowKind.Rolling,
+            IsAvailable = true,
+            IsQuotaBased = true,
+            PlanType = PlanType.Coding,
+            UsedPercent = 11,
+            NextResetTime = reset,
+        };
+
+        var tooltip = MainWindowRuntimeLogic.BuildTooltipContent(usage, usage.ProviderName!, useRelativeResetTime: false);
+
+        Assert.NotNull(tooltip);
+        Assert.Contains("Quota window: Weekly", tooltip, StringComparison.Ordinal);
+        Assert.Contains("Quota: 89% remaining", tooltip, StringComparison.Ordinal);
+        Assert.Contains($"Weekly reset expires: {UsageMath.FormatAbsoluteDate(reset)}", tooltip, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -616,5 +686,29 @@ public sealed class MainWindowRuntimeLogicTests
         Assert.Contains("Reset credits available: 2", tooltip, StringComparison.Ordinal);
         var lines = tooltip!.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.Single(lines, l => l.Contains("Reset credits available: 2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BuildTooltipContent_ZaiWeeklyResetCards_LabelsTheirWindowAndExpiry()
+    {
+        var expiry = DateTime.UtcNow.AddHours(4);
+        var usage = new ModelScopedProviderUsage
+        {
+            ProviderId = "zai-coding-plan",
+            ProviderName = "Z.ai Coding Plan",
+            CardId = "weekly",
+            Name = "Weekly",
+            WindowKind = WindowKind.Rolling,
+            IsAvailable = true,
+            IsQuotaBased = true,
+            UsedPercent = 20,
+            ResetCreditsAvailable = 2,
+            ResetCreditExpirationsUtc = new[] { expiry },
+        };
+
+        var tooltip = MainWindowRuntimeLogic.BuildTooltipContent(usage, usage.ProviderName!, useRelativeResetTime: false);
+
+        Assert.Contains("Weekly reset cards available: 2", tooltip, StringComparison.Ordinal);
+        Assert.Contains("Expires", tooltip, StringComparison.Ordinal);
     }
 }
