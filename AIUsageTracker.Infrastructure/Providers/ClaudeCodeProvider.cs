@@ -92,19 +92,33 @@ public class ClaudeCodeProvider : ProviderBase
             };
         }
 
-        // Re-read the credentials file to get the freshest OAuth token.
-        // The Claude Code CLI refreshes the token periodically and writes it back
-        // to .credentials.json. Using the stale config.ApiKey would fail once the
-        // token expires (typically within 1 hour).
+        // Prefer the freshest local Claude session over the stored key. The Claude Code CLI
+        // refreshes .credentials.json, and the desktop app keeps its own OAuth session in
+        // config.json (DPAPI-wrapped). The stored key goes stale once either session expires.
         var effectiveApiKey = config.ApiKey;
-        var isOAuthToken = effectiveApiKey.StartsWith("sk-ant-oat", StringComparison.Ordinal);
-        if (isOAuthToken)
+        var cliCredentials = this.ReadCliCredentials();
+        var hasDesktopToken = ClaudeDesktopCredentials.TryGetAccessToken(out var desktopToken, out var desktopExpiresAt);
+
+        var now = DateTime.UtcNow;
+        var candidates = new List<(string Token, DateTime? ExpiresAtUtc)>(2);
+        if (!string.IsNullOrWhiteSpace(cliCredentials.Token))
         {
-            var freshToken = this.ReadFreshOAuthToken();
-            if (!string.IsNullOrEmpty(freshToken))
-            {
-                effectiveApiKey = freshToken;
-            }
+            candidates.Add((cliCredentials.Token, cliCredentials.ExpiresAtUtc));
+        }
+
+        if (hasDesktopToken && !string.IsNullOrWhiteSpace(desktopToken))
+        {
+            candidates.Add((desktopToken, desktopExpiresAt));
+        }
+
+        if (candidates.Count > 0)
+        {
+            var best = candidates
+                .OrderByDescending(candidate => candidate.ExpiresAtUtc is null || candidate.ExpiresAtUtc > now)
+                .ThenByDescending(candidate => candidate.ExpiresAtUtc ?? DateTime.MaxValue)
+                .First();
+            effectiveApiKey = best.Token;
+            this._logger.LogDebug("Using a refreshed Claude OAuth token ({Length} chars)", best.Token.Length);
         }
 
         return await this.GetUsageFromOAuthAsync(effectiveApiKey, providerLabel, cancellationToken).ConfigureAwait(false);
@@ -165,7 +179,7 @@ public class ClaudeCodeProvider : ProviderBase
         };
     }
 
-    private string? ReadFreshOAuthToken()
+    private (string? Token, DateTime? ExpiresAtUtc) ReadCliCredentials()
     {
         try
         {
@@ -176,7 +190,7 @@ public class ClaudeCodeProvider : ProviderBase
 
             if (!File.Exists(credentialsPath))
             {
-                return null;
+                return (null, null);
             }
 
             var json = File.ReadAllText(credentialsPath);
@@ -184,27 +198,36 @@ public class ClaudeCodeProvider : ProviderBase
 
             if (!doc.RootElement.TryGetProperty("claudeAiOauth", out var oauth))
             {
-                return null;
+                return (null, null);
             }
 
             if (!oauth.TryGetProperty("accessToken", out var tokenElement))
             {
-                return null;
+                return (null, null);
             }
 
             var token = tokenElement.GetString();
             if (string.IsNullOrWhiteSpace(token))
             {
-                return null;
+                return (null, null);
+            }
+
+            DateTime? expiresAtUtc = null;
+            if (oauth.TryGetProperty("expiresAt", out var expiresElement)
+                && expiresElement.ValueKind == JsonValueKind.Number
+                && expiresElement.TryGetInt64(out var expiresAtMillis)
+                && expiresAtMillis > 0)
+            {
+                expiresAtUtc = DateTimeOffset.FromUnixTimeMilliseconds(expiresAtMillis).UtcDateTime;
             }
 
             this._logger.LogDebug("Re-read fresh OAuth token from credentials file ({Length} chars)", token.Length);
-            return token;
+            return (token, expiresAtUtc);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             this._logger.LogDebug(ex, "Failed to re-read OAuth token from credentials file");
-            return null;
+            return (null, null);
         }
     }
 
