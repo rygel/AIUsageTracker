@@ -29,7 +29,7 @@ public class WebDatabaseService : IWebDatabaseRepository
                 h.next_reset_time AS NextResetTime
             FROM providers p
             LEFT JOIN (
-                SELECT provider_id, requests_percentage, next_reset_time, MAX(id)
+                SELECT provider_id, requests_percentage, next_reset_time, is_available, MAX(id)
                 FROM provider_history
                 GROUP BY provider_id
             ) h ON p.provider_id = h.provider_id
