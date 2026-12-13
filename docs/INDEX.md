@@ -18,7 +18,11 @@
 
 | Document | Status | Last Updated | Consumer |
 |----------|--------|--------------|----------|
-| *Add reference docs here* | | | |
+| [update-channels.md](update-channels.md) | Active | 2026-12-13 | builder, user |
+| [release-process.md](release-process.md) | Active | 2026-12-13 | builder |
+| [release_process.md](release_process.md) | Active | 2026-12-13 | builder |
+| [DUAL_CHANNEL_RELEASE_PLAN.md](DUAL_CHANNEL_RELEASE_PLAN.md) | Stale (superseded by update-channels.md) | 2026-12-13 | builder |
+| [AGENTS.md](AGENTS.md) | Active | 2026-12-13 | builder |
 
 ---
 
