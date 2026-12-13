@@ -1,5 +1,12 @@
 # Dual Release Channel Implementation Plan
 
+> **Status (2026-12-13):** implemented, with one correction to this plan. The beta feed cannot be
+> `.../releases/latest/download/appcast_beta_{arch}.xml`, because `releases/latest` only resolves to
+> non-prerelease releases. The shipped beta feed is
+> `https://raw.githubusercontent.com/rygel/AIUsageTracker/develop/appcast/appcast_beta_{arch}.xml`,
+> committed by `publish.yml`. See [update-channels.md](update-channels.md) for the authoritative
+> behaviour; the URLs in Phase 2 below describe the original design, not what runs today.
+
 ## Overview
 Implement Stable and Beta release channels to allow users to opt-in to early access versions while maintaining a separate stable release stream.
 

@@ -12,8 +12,8 @@ public class GitHubUpdateCheckerReleaseUrlTests
     [InlineData("x64", false, "https://github.com/rygel/AIUsageTracker/releases/latest/download/appcast_x64.xml")]
     [InlineData("x86", false, "https://github.com/rygel/AIUsageTracker/releases/latest/download/appcast_x86.xml")]
     [InlineData("arm64", false, "https://github.com/rygel/AIUsageTracker/releases/latest/download/appcast_arm64.xml")]
-    [InlineData("arm", true, "https://github.com/rygel/AIUsageTracker/releases/latest/download/appcast_beta_arm64.xml")]
-    [InlineData("unknown", true, "https://github.com/rygel/AIUsageTracker/releases/latest/download/appcast_beta_x64.xml")]
+    [InlineData("arm", true, "https://raw.githubusercontent.com/rygel/AIUsageTracker/develop/appcast/appcast_beta_arm64.xml")]
+    [InlineData("unknown", true, "https://raw.githubusercontent.com/rygel/AIUsageTracker/develop/appcast/appcast_beta_x64.xml")]
     public void GetAppcastUrl_ReturnsExpectedReleaseAsset(string architecture, bool isBeta, string expectedUrl)
     {
         var url = GitHubUpdateChecker.GetAppcastUrl(architecture, isBeta);
