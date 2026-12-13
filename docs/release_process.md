@@ -11,28 +11,28 @@ This document describes the complete release process for AI Usage Tracker.
 
 The release process uses GitHub Actions to automate validation and release creation. The workflow is designed with **security in mind** for a public repository.
 
-## Why Manual Tag Creation?
+## Tagging: Automatic, With a Protected-Tag Fallback
 
-This project uses a **two-step release process** where you manually create the git tag after validation:
+Tags and `main` are protected. `auto-tag-release.yml` creates and pushes the tag after a version-file
+merge to `develop` (beta) or `main` (stable). It authenticates with the `RELEASE_PAT` secret, because
+the default `GITHUB_TOKEN` is rejected with `Cannot create ref due to creations being restricted`.
+That was verified on 2026-12-13 with `v2.4.7-beta.5`, which was tagged without a manual push.
 
-### Security Benefits
+What the protection still gives you:
 
-1. **Repository Protection**: The `main` branch and tags are protected to prevent unauthorized changes
-2. **No Long-Lived Secrets**: We don't need Personal Access Tokens (PATs) with elevated permissions
-3. **Access Control**: Only repository admins can push tags, ensuring releases are controlled
-4. **Audit Trail**: Manual tag creation provides a clear audit trail of who released what and when
+1. **Only the PAT owner can release** - the workflow runs with a maintainer's token, not an arbitrary PR's.
+2. **Tags stay protected** - the ruleset still blocks creation from any other token.
+3. **Audit trail** - the tag and the workflow run record who released what and when.
 
-### Why Not Fully Automated?
+### If the tag is not created
 
-In public repositories, fully automated releases pose risks:
-- Compromised GitHub Actions could create unauthorized releases
-- Malicious PRs could exploit the release workflow
-- Secrets (PATs) could be leaked
+If `RELEASE_PAT` is missing or expired, the workflow fails instead of silently skipping. Push the tag
+manually as an admin:
 
-By requiring manual tag creation:
-- **You maintain full control** over when releases happen
-- **No elevated permissions** needed for GitHub Actions
-- **Protection rules remain intact** for branches and tags
+```bash
+git tag -a vX.Y.Z -m "Release X.Y.Z"
+git push origin vX.Y.Z
+```
 
 ## Prerequisites
 
@@ -149,20 +149,15 @@ git push origin v1.8.7-alpha.2
 
 ### Step 4: Automatic Build and Release
 
-Pushing the tag automatically triggers the `Publish & Distribute` workflow which will:
-1. Run **pre-publish validation** (version/changelog consistency checks via `scripts/validate-release-consistency.sh`)
-2. Build the application for all architectures (x64, x86, ARM64)
-3. Create Inno Setup installers and ZIP artifacts
-4. Run a Windows installer smoke test (fresh install + Monitor `/api/health` check)
-5. Run an upgrade smoke test (previous release installer -> current installer) and verify key settings files are preserved
-6. Generate `SHA256SUMS.txt` for release binaries
-7. Generate CycloneDX SBOM (`sbom.cdx.json`)
-8. Verify checksums/SBOM before final release packaging
-9. Generate `appcast/appcast.xml` for NetSparkle auto-updater
-10. Create GitHub release with artifacts, checksums, SBOM, and appcast files
-11. Upload release notes from CHANGELOG.md
+Pushing the tag triggers the `Publish & Distribute` workflow (`publish.yml`), which:
+1. Builds win-x64, win-x86 and win-arm64 installers and zips. Linux and macOS builds also run, but only Windows assets are attached to the release.
+2. Regenerates the appcast for the channel and deletes the other channel's feed files.
+3. Verifies the release artifacts with `scripts/verify-release-artifacts.ps1` and writes `release-checksums-v<version>.txt`.
+4. Commits the channel appcast to `main` (stable) or `develop` (beta) using `RELEASE_PAT`.
+5. Creates the GitHub release (or pre-release for beta) with the installers, zips, appcast files and checksums, using the version section of `CHANGELOG.md` as the release body.
+6. Submits to winget only if the package manifest already exists. `AIConsumption.Tracker` has not been bootstrapped, so this step is skipped.
 
-**No manual steps required** - the workflow handles everything including the appcast file!
+The workflow does **not** run installer or upgrade smoke tests, generate an SBOM, or publish `SHA256SUMS.txt`. Those items were planned but are not implemented. Tests run on pushes to `main`/`develop`, not on the tag, so run `dotnet test` before merging the version bump.
 
 Monitor progress at: `https://github.com/rygel/AIUsageTracker/actions`
 
@@ -196,29 +191,21 @@ The tag version and repository version files are out of sync.
 
 **Fix**: Ensure `Directory.Build.props`, `README.md` badge, `scripts/setup.iss`, `scripts/publish-app.ps1`, and `CHANGELOG.md` all match the tag version, then push a corrected tag.
 
-### Publish workflow fails during Windows smoke test
-The packaged installer did not install cleanly or the bundled Monitor did not report healthy status.
-
-**Fix**: Inspect the `smoke-test-windows` job logs, validate installer outputs locally (`scripts\publish-app.ps1` + `scripts\validate-setup-build.ps1`), and ensure Monitor startup/health endpoints work in the packaged layout.
-
-### Publish workflow fails during upgrade smoke test
-The previous-version installer -> current-version installer flow did not preserve expected user settings.
-
-**Fix**: Reproduce locally with `scripts\smoke-test-upgrade.ps1`, inspect installer behavior for `%USERPROFILE%\.ai-consumption-tracker` and `%LOCALAPPDATA%\AIUsageTracker\UI.Slim`, and ensure setup/uninstall logic does not overwrite user data.
-
-### Publish workflow fails during checksum/SBOM verification
-Release metadata was not generated or does not match the packaged artifacts.
-
-**Fix**: Confirm all ZIP/Setup artifacts were uploaded by the build matrix, then rerun publish so checksum/SBOM generation can regenerate metadata from the same artifact set.
+### Publish workflow fails while verifying artifacts
+`scripts/verify-release-artifacts.ps1` rejects a release when an installer or appcast file is missing or its size does not match. Check the run log, then re-run `publish.yml` with `workflow_dispatch` and the tag.
 
 ## Files Managed by Release Workflow
 
-The release workflow automatically generates:
-- Git tag (e.g., `v1.7.14`)
-- GitHub Release with release notes
-- `appcast/appcast.xml` for NetSparkle auto-updater
-- `SHA256SUMS.txt` checksum manifest for release binaries
-- `sbom.cdx.json` (CycloneDX SBOM for packaged release artifacts)
+`auto-tag-release.yml` creates the git tag (`vX.Y.Z` or `vX.Y.Z-beta.N`) with `RELEASE_PAT`.
+
+`publish.yml` produces:
+- The GitHub release (pre-release for a beta tag) with the version section of `CHANGELOG.md` as its body
+- Installers and zips for win-x64, win-x86 and win-arm64
+- The channel appcast files: `appcast/appcast*.xml` (stable) or `appcast/appcast_beta*.xml` (beta)
+- `release-checksums-v<version>.txt`
+
+It also commits the channel appcast to `main` (stable) or `develop` (beta), which is what the
+clients read. See [update-channels.md](update-channels.md).
 
 The following must be updated manually before triggering:
 - `Directory.Build.props` (`TrackerVersion`, `TrackerAssemblyVersion`)

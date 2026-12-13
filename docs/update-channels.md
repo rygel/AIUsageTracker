@@ -15,6 +15,12 @@ The `UpdateChannel` setting only selects which feed is read:
 
 `{arch}` is `x64`, `x86` or `arm64`.
 
+## Current state (2026-12-13)
+
+- The stable feed serves `2.4.7`, with the enclosure pointing at the published x64 installer and its byte size.
+- The beta feed on `develop` carries the newest beta. `2.4.7-beta.5` is the first build that reads it; older beta builds still update through the Releases API once.
+- `publish.yml` regenerates the channel feed on every release and commits it with `RELEASE_PAT`. If that secret is missing, the workflow warns and the feed exists only as a release asset, which means beta clients would stop seeing new betas.
+
 ## Why the beta feed is not `releases/latest`
 
 GitHub's `releases/latest` resolves only to the newest **non-prerelease**. A beta feed on
