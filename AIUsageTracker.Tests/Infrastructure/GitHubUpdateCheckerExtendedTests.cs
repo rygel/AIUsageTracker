@@ -5,7 +5,6 @@
 using System.Net;
 using System.Reflection;
 using System.Text;
-using System.Text.Json;
 using AIUsageTracker.Core.Models;
 using AIUsageTracker.Infrastructure.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -64,48 +63,6 @@ public class GitHubUpdateCheckerExtendedTests : IDisposable
     public void IsNewerVersion_StableVersions(string candidate, string current, bool expected)
     {
         Assert.Equal(expected, GitHubUpdateChecker.IsNewerVersion(candidate, current));
-    }
-
-    [Fact]
-    public async Task CheckForUpdatesAsync_BetaChannel_ReturnsNull_WhenApiReturnsNonSuccess()
-    {
-        this.SetupHttpResponse("not found", HttpStatusCode.NotFound);
-
-        var result = await this._checker.CheckForUpdatesAsync();
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task CheckForUpdatesAsync_BetaChannel_ReturnsNull_WhenNoPrereleases()
-    {
-        var releases = new[]
-        {
-            new { prerelease = false, tag_name = "v1.0.0", published_at = "2026-01-01T00:00:00Z", body = "stable" },
-        };
-
-        this.SetupHttpResponse(JsonSerializer.Serialize(releases), HttpStatusCode.OK);
-
-        var result = await this._checker.CheckForUpdatesAsync();
-
-        Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task CheckForUpdatesAsync_BetaChannel_ReturnsNull_WhenPrereleaseIsOlder()
-    {
-        var currentVersion = GitHubUpdateChecker.GetCurrentInformationalVersion();
-
-        var releases = new[]
-        {
-            new { prerelease = true, tag_name = "v0.0.1-beta.1", published_at = "2020-01-01T00:00:00Z", body = "old beta" },
-        };
-
-        this.SetupHttpResponse(JsonSerializer.Serialize(releases), HttpStatusCode.OK);
-
-        var result = await this._checker.CheckForUpdatesAsync();
-
-        Assert.Null(result);
     }
 
     [Fact]

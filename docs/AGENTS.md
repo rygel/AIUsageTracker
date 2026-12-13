@@ -11,6 +11,14 @@ This document provides essential information for agentic coding assistants worki
 - **You must explicitly tell me** when to create a release
 - **I will wait for your command** before any release-related action
 
+### Update Delivery: Appcast on Both Channels - Verified, Not Assumed
+- The app updates through NetSparkle/Sparkle **appcast**. It does **not** update through winget, the Releases web page, or the Releases API. Never call winget the updater; the winget step is an optional distribution path that is not bootstrapped.
+- Stable feed: `https://github.com/rygel/AIUsageTracker/releases/latest/download/appcast_{arch}.xml` (asset on the newest non-prerelease release).
+- Beta feed: `https://raw.githubusercontent.com/rygel/AIUsageTracker/develop/appcast/appcast_beta_{arch}.xml` (committed to `develop` by `publish.yml`).
+- `releases/latest` excludes prereleases, so a beta feed must never point at it. It once did, and beta clients were served a feed from April 2026.
+- Before changing updater code, release workflows, or any doc about updates, read `AIUsageTracker.Infrastructure/Services/GitHubUpdateChecker.cs` and [update-channels.md](update-channels.md).
+- Before claiming a released version is discoverable, `curl` the matching feed and check `sparkle:shortVersionString` plus the enclosure `length` against the published installer size. A green workflow run is not proof that clients can see the update.
+
 ### Provider Visibility Requirement
 - **ALL configured providers MUST be visible** in the UI at all times
 - **NEVER** filter out providers just because they have `IsAvailable=false`
