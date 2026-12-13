@@ -76,19 +76,18 @@ public class GitHubUpdateChecker
             ? $"appcast_beta_{normalizedArchitecture}.xml"
             : $"appcast_{normalizedArchitecture}.xml";
 
-        return $"{GetReleasesPageUrl()}/latest/download/{appcastName}";
+        // A beta release is a GitHub prerelease, so `releases/latest` can never point at one.
+        // The beta feed is committed to the develop branch by publish.yml and served from there.
+        return isBeta
+            ? $"https://raw.githubusercontent.com/rygel/AIUsageTracker/develop/appcast/{appcastName}"
+            : $"{GetReleasesPageUrl()}/latest/download/{appcastName}";
     }
 
     public async Task<AIUsageTracker.Core.Interfaces.UpdateInfo?> CheckForUpdatesAsync()
     {
         try
         {
-            if (this._channel == UpdateChannel.Beta)
-            {
-                return await this.CheckForBetaUpdatesAsync().ConfigureAwait(false);
-            }
-
-            // Stable channel: use NetSparkle appcast
+            // Both channels use the Sparkle appcast; the channel decides which feed is read.
             var appcastUrl = this.GetAppcastUrlForCurrentArchitecture();
             using var sparkle = new SparkleUpdater(appcastUrl, new Ed25519Checker(SecurityMode.Unsafe));
 
@@ -100,7 +99,7 @@ public class GitHubUpdateChecker
             {
                 var latest = updateInfo.Updates[0];
 
-                var latestVersionStr = latest.Version?.TrimStart('v') ?? "0.0.0";
+                var latestVersionStr = (latest.ShortVersion ?? latest.Version)?.TrimStart('v') ?? "0.0.0";
                 var currentVersionStr = GetCurrentInformationalVersion();
 
                 if (IsNewerVersion(latestVersionStr, currentVersionStr))
@@ -114,7 +113,7 @@ public class GitHubUpdateChecker
 
                     return new AIUsageTracker.Core.Interfaces.UpdateInfo
                     {
-                        Version = latest.Version ?? latestVersionStr,
+                        Version = latest.ShortVersion ?? latest.Version ?? latestVersionStr,
                         ReleaseUrl = latest.ReleaseNotesLink ?? GetReleaseTagUrl(latestVersionStr),
                         DownloadUrl = latest.DownloadLink ?? string.Empty,
                         ReleaseNotes = releaseNotes,
@@ -277,87 +276,6 @@ public class GitHubUpdateChecker
         return plusIdx >= 0 ? raw[..plusIdx] : raw;
     }
 
-    private async Task<AIUsageTracker.Core.Interfaces.UpdateInfo?> CheckForBetaUpdatesAsync()
-    {
-        this._logger.LogDebug("Checking for beta/stable updates via GitHub Releases API");
-
-        var releasesUrl = $"{RepositoryApiBaseUrl}/releases?per_page=10";
-        using var response = await this._httpClient.GetAsync(releasesUrl).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            this._logger.LogWarning("GitHub releases API returned {StatusCode}", response.StatusCode);
-            return null;
-        }
-
-        var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        using var doc = JsonDocument.Parse(content);
-
-        var currentVersionStr = GetCurrentInformationalVersion();
-
-        AIUsageTracker.Core.Interfaces.UpdateInfo? bestUpdate = null;
-        var bestVersionStr = currentVersionStr;
-
-        foreach (var release in doc.RootElement.EnumerateArray())
-        {
-            var tagName = release.TryGetProperty("tag_name", out var tag) ? tag.GetString() : null;
-            if (string.IsNullOrWhiteSpace(tagName))
-            {
-                continue;
-            }
-
-            var versionStr = tagName.TrimStart('v');
-
-            if (!IsNewerVersion(versionStr, bestVersionStr))
-            {
-                continue;
-            }
-
-            var update = this.TryParseRelease(release, versionStr);
-            if (update != null)
-            {
-                bestUpdate = update;
-                bestVersionStr = versionStr;
-            }
-        }
-
-        if (bestUpdate != null)
-        {
-            this._logger.LogInformation("Update available for beta channel: {Version}", bestVersionStr);
-        }
-        else
-        {
-            this._logger.LogDebug("No updates available for beta channel");
-        }
-
-        return bestUpdate;
-    }
-
-    private AIUsageTracker.Core.Interfaces.UpdateInfo? TryParseRelease(JsonElement release, string versionStr)
-    {
-        var publishedAt = release.TryGetProperty("published_at", out var pub) &&
-                          DateTime.TryParse(pub.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)
-            ? dt
-            : DateTime.UtcNow;
-
-        var releaseBody = release.TryGetProperty("body", out var body)
-            ? body.GetString() ?? string.Empty
-            : string.Empty;
-
-        var tagName = release.TryGetProperty("tag_name", out var tag) ? tag.GetString() : $"v{versionStr}";
-
-        var arch = GetCurrentArchitectureName();
-        var downloadUrl = $"{RepositoryBaseUrl}/releases/download/{tagName}/AIUsageTracker_Setup_v{versionStr}_win-{arch}.exe";
-
-        return new AIUsageTracker.Core.Interfaces.UpdateInfo
-        {
-            Version = versionStr,
-            ReleaseUrl = GetReleaseTagUrl(versionStr),
-            DownloadUrl = downloadUrl,
-            ReleaseNotes = releaseBody,
-            PublishedAt = publishedAt,
-        };
-    }
-
     private static string GetInstallerDownloadPath(string version)
     {
         var updatesDir = Path.Combine(
@@ -374,17 +292,6 @@ public class GitHubUpdateChecker
         {
             File.Delete(path);
         }
-    }
-
-    private static string GetCurrentArchitectureName()
-    {
-        return System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
-        {
-            System.Runtime.InteropServices.Architecture.Arm64 => ArchArm64,
-            System.Runtime.InteropServices.Architecture.Arm => ArchArm64,
-            System.Runtime.InteropServices.Architecture.X86 => ArchX86,
-            _ => ArchX64,
-        };
     }
 
     private string GetAppcastUrlForCurrentArchitecture()
