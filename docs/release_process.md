@@ -2,6 +2,11 @@
 
 This document describes the complete release process for AI Usage Tracker.
 
+> **Update delivery:** both channels ship updates through the Sparkle appcast. Stable reads the
+> feed attached to the newest stable release; beta reads the feed committed to `develop`.
+> The authoritative description, including why the beta feed cannot use `releases/latest`, is
+> [update-channels.md](update-channels.md). winget is an optional distribution step, not the updater.
+
 ## Overview
 
 The release process uses GitHub Actions to automate validation and release creation. The workflow is designed with **security in mind** for a public repository.

@@ -120,6 +120,51 @@ jobs:
           INSTALLER_SIZE_ARM64="$INSTALLER_SIZE_ARM64" \
           bash scripts/generate-appcast.sh "$VERSION" "$CHANNEL"
 
+      - name: Drop Other Channel Appcast Files
+        env:
+          CHANNEL: ${{ steps.extract.outputs.channel }}
+        run: |
+          set -euo pipefail
+          if [ "$CHANNEL" = "stable" ]; then
+            rm -f appcast/appcast_beta*.xml
+          else
+            rm -f appcast/appcast.xml appcast/appcast_x64.xml appcast/appcast_x86.xml appcast/appcast_arm64.xml
+          fi
+          ls -la appcast
+
+      - name: Publish Appcast To Channel Branch
+        env:
+          CHANNEL: ${{ steps.extract.outputs.channel }}
+          VERSION: ${{ steps.extract.outputs.version }}
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${RELEASE_PAT:-}" ]; then
+            echo "::warning::RELEASE_PAT is not configured; the $CHANNEL appcast only exists as a release asset."
+            exit 0
+          fi
+
+          case "$CHANNEL" in
+            stable) branch=main ;;
+            beta) branch=develop ;;
+            *) echo "Unknown channel: $CHANNEL"; exit 1 ;;
+          esac
+
+          git clone --depth 1 --branch "$branch" \
+            "https://x-access-token:${RELEASE_PAT}@github.com/rygel/AIUsageTracker.git" feed
+          cp appcast/*.xml feed/appcast/
+          cd feed
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add appcast
+          if git diff --cached --quiet; then
+            echo "Appcast feed for $CHANNEL is already current."
+            exit 0
+          fi
+          git commit -m "chore(release): publish $CHANNEL appcast $VERSION"
+          git push origin "HEAD:$branch"
+
       - name: Upload Appcast Artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:
