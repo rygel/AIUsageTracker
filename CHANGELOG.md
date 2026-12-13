@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [2.4.7-beta.5] - 2026-12-13
+
+### Fixed
+
+- **Beta updates use the Sparkle appcast** - the beta channel called the GitHub Releases API directly, while every beta release already carried an appcast feed that nothing read. Both channels now read an appcast; the beta feed is published to the `develop` branch because `releases/latest` only resolves to non-prerelease releases. Beta builds before this version keep updating through the API.
+- **Release notes come from the changelog** - the GitHub release body is the version section of `CHANGELOG.md` instead of a generated list of pull requests.
+- **A release no longer publishes a stale appcast for the other channel** - the publish job removes the other channel's feed files before uploading, so a stable release stops shipping an old beta feed.
+
 ## [2.4.7-beta.4] - 2026-12-11
 
 ### Fixed
