@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.4.7-beta.6] - 2026-12-16
+
 ### Fixed
 
 - **A rate-limited or failing endpoint no longer hides the last known usage** - when the newest refresh attempt fails but an earlier successful reading exists, provider cards keep showing those percentages with a small warning note ("rate limited — showing last reading from HH:mm") and the existing Stale badge, instead of replacing the values with the error text alone. The provider still reports unavailable (the failure stays visible in state, HTTP status, and reliability data); only the values are no longer buried. Applies to every provider in the Slim UI and the web dashboard; providers with no successful reading yet are unchanged.
