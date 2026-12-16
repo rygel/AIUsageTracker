@@ -28,6 +28,7 @@ internal static class WebProviderUsageMapper
                 IsAvailable = isAvailable,
                 Description = description,
                 FetchedAt = fetchedAt,
+                HttpStatus = ParseHttpStatus(row.http_status),
                 ResponseLatencyMs = (double)(row.response_latency_ms ?? 0.0),
             };
         }
@@ -42,12 +43,27 @@ internal static class WebProviderUsageMapper
             RequestsAvailable = (double)(row.requests_available ?? 0.0),
             UsedPercent = (double)(row.requests_percentage ?? 0.0),
             ResponseLatencyMs = (double)(row.response_latency_ms ?? 0.0),
+            HttpStatus = ParseHttpStatus(row.http_status),
             FetchedAt = fetchedAt,
         };
 
         usage.NextResetTime = ParseNullableDateTimeUtc(row.next_reset_time);
 
         return usage;
+    }
+
+    private static int ParseHttpStatus(object? value)
+    {
+        return value switch
+        {
+            null or DBNull => 0,
+            int i => i,
+            long l => (int)l,
+            double d => (int)d,
+            decimal m => (int)m,
+            string s when int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            _ => 0,
+        };
     }
 
     private static DateTime? ParseNullableDateTimeUtc(object? value)

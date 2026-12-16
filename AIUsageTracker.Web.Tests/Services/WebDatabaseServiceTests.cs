@@ -88,6 +88,25 @@ public class WebDatabaseServiceTests
         Assert.AreEqual(0, providers.Count);
     }
 
+    [TestMethod]
+    public async Task GetLatestUsageAsync_RateLimitedWithLastKnownReading_ReturnsStaleUsageWithValuesAsync()
+    {
+        var databasePath = this.CreateSeededDatabase(includeStaleClaudeCode: true);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var service = this.CreateService(databasePath, cache);
+
+        var result = await service.GetLatestUsageAsync(includeInactive: false);
+
+        var claude = result.Single(u => string.Equals(u.ProviderId, "claude-code", StringComparison.Ordinal));
+        Assert.IsFalse(claude.IsAvailable);
+        Assert.IsTrue(claude.IsStale);
+        Assert.AreEqual(429, claude.HttpStatus);
+        var quota = (AIUsageTracker.Core.Models.QuotaProviderUsage)claude;
+        Assert.AreEqual(44, quota.UsedPercent, 0.01);
+        StringAssert.Contains(claude.Description, "showing last reading from", StringComparison.Ordinal);
+        StringAssert.Contains(claude.Description, "44% used", StringComparison.Ordinal);
+    }
+
     private WebDatabaseService CreateService(string databasePath, IMemoryCache cache)
     {
         return new WebDatabaseService(
@@ -96,7 +115,7 @@ public class WebDatabaseServiceTests
             new TestAppPathProvider(databasePath));
     }
 
-    private string CreateSeededDatabase()
+    private string CreateSeededDatabase(bool includeStaleClaudeCode = false)
     {
         var databasePath = Path.Combine(this._tempDirectory, "usage.db");
         using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -128,14 +147,79 @@ CREATE TABLE provider_history (
     status_message TEXT NULL,
     response_latency_ms REAL NOT NULL,
     fetched_at TEXT NOT NULL,
-    next_reset_time TEXT NULL
+    next_reset_time TEXT NULL,
+    http_status INTEGER NULL,
+    card_type TEXT NULL
 );";
         command.ExecuteNonQuery();
 
         this.SeedProviderRows(connection);
         this.SeedHistoryRows(connection);
+        if (includeStaleClaudeCode)
+        {
+            this.SeedStaleClaudeCodeRows(connection);
+        }
 
         return databasePath;
+    }
+
+    private void SeedStaleClaudeCodeRows(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+INSERT INTO providers (provider_id, provider_name, is_active, auth_source, account_name)
+VALUES ('claude-code', 'Claude Code Raw', 1, 'api_key', 'acct-claude-code');
+
+INSERT INTO provider_history (
+    provider_id,
+    requests_used,
+    requests_available,
+    requests_percentage,
+    is_available,
+    status_message,
+    response_latency_ms,
+    fetched_at,
+    next_reset_time,
+    http_status,
+    card_type)
+VALUES (
+    'claude-code',
+    44,
+    56,
+    44,
+    1,
+    '44% used',
+    180,
+    '2026-03-10 09:00:00',
+    '2026-03-10 14:00:00',
+    200,
+    'windowed');
+
+INSERT INTO provider_history (
+    provider_id,
+    requests_used,
+    requests_available,
+    requests_percentage,
+    is_available,
+    status_message,
+    response_latency_ms,
+    fetched_at,
+    next_reset_time,
+    http_status,
+    card_type)
+VALUES (
+    'claude-code',
+    0,
+    0,
+    0,
+    0,
+    'Claude usage endpoint rate limited',
+    190,
+    '2026-03-10 10:00:00',
+    NULL,
+    429,
+    'status');";
+        command.ExecuteNonQuery();
     }
 
     private void SeedProviderRows(SqliteConnection connection)
