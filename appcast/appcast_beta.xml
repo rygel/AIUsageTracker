@@ -6,14 +6,14 @@
         <description>Beta releases with latest features and improvements.</description>
         <language>en</language>
         <item>
-            <title>Version 2.4.7-beta.6</title>
-            <sparkle:releaseNotesLink>https://github.com/rygel/AIUsageTracker/releases/tag/v2.4.7-beta.6</sparkle:releaseNotesLink>
-            <pubDate>Wed, 16 Dec 2026 09:27:35 +0000</pubDate>
-            <enclosure url="https://github.com/rygel/AIUsageTracker/releases/download/v2.4.7-beta.6/AIUsageTracker_Setup_v2.4.7-beta.6_win-x64.exe"
-                       sparkle:version="2.4.7.6"
-                       sparkle:shortVersionString="2.4.7-beta.6"
+            <title>Version 2.4.8-beta.1</title>
+            <sparkle:releaseNotesLink>https://github.com/rygel/AIUsageTracker/releases/tag/v2.4.8-beta.1</sparkle:releaseNotesLink>
+            <pubDate>Wed, 16 Dec 2026 10:04:37 +0000</pubDate>
+            <enclosure url="https://github.com/rygel/AIUsageTracker/releases/download/v2.4.8-beta.1/AIUsageTracker_Setup_v2.4.8-beta.1_win-x64.exe"
+                       sparkle:version="2.4.8.1"
+                       sparkle:shortVersionString="2.4.8-beta.1"
                        sparkle:os="windows"
-                       length="15186540"
+                       length="15186753"
                        type="application/octet-stream" />
         </item>
     </channel>
