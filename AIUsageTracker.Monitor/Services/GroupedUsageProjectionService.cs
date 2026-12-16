@@ -57,6 +57,7 @@ public static class GroupedUsageProjectionService
         ProviderUsageState state;
         PlanType planType;
         bool isQuotaBased;
+        int httpStatus = 200;
         DateTime? nextResetTime;
         string? lastSuccessfulDescription = null;
         DateTime? lastSuccessfulAt = null;
@@ -78,6 +79,7 @@ public static class GroupedUsageProjectionService
             state = newest.State;
             planType = newest.PlanType;
             isQuotaBased = newest.IsQuotaBased;
+            httpStatus = newest.HttpStatus is >= 100 and <= 599 ? newest.HttpStatus : 200;
             lastSuccessfulDescription = newest.Description;
             lastSuccessfulAt = newest.FetchedAt;
             nextResetTime = currentBatch
@@ -99,6 +101,7 @@ public static class GroupedUsageProjectionService
             usedPercent = 0;
             description = best.Description;
             state = best.State;
+            httpStatus = best.HttpStatus is >= 100 and <= 599 ? best.HttpStatus : httpStatus;
             planType = bestQ?.PlanType ?? PlanType.Usage;
             isQuotaBased = bestQ?.IsQuotaBased ?? false;
             nextResetTime = bestQ?.NextResetTime;
@@ -115,8 +118,14 @@ public static class GroupedUsageProjectionService
             state = failure.State == ProviderUsageState.Available
                 ? ProviderUsageState.Unavailable
                 : failure.State;
-            description = ComposeFailureDescription(failure.Description, lastSuccessfulDescription);
+            httpStatus = failure.HttpStatus is >= 100 and <= 599 ? failure.HttpStatus : httpStatus;
+            description = ComposeFailureDescription(failure.Description, failure.HttpStatus, lastSuccessfulDescription, lastSuccessfulAt);
         }
+
+        // The values above come from the last successful reading while the newest attempt
+        // failed. Flag that explicitly so clients keep showing the values with a small
+        // stale note instead of hiding them behind the error.
+        var showingLastKnownReading = !latestAttemptSucceeded && lastSuccessfulAt.HasValue;
 
         nextResetTime ??= models
             .Where(model => model.NextResetTime.HasValue)
@@ -126,7 +135,7 @@ public static class GroupedUsageProjectionService
 
         var displayName = ProviderMetadataCatalog.GetConfiguredDisplayName(providerId);
         var providerDetails = (IReadOnlyList<ProviderUsage>)group
-            .Where(u => !u.IsStale && ((u as WindowedProviderUsage)?.WindowKind ?? (u as ModelScopedProviderUsage)?.WindowKind ?? WindowKind.None) != WindowKind.None)
+            .Where(u => (showingLastKnownReading || !u.IsStale) && ((u as WindowedProviderUsage)?.WindowKind ?? (u as ModelScopedProviderUsage)?.WindowKind ?? WindowKind.None) != WindowKind.None)
             .OrderBy(u => (u as QuotaProviderUsage)?.NextResetTime ?? DateTime.MaxValue)
             .ThenBy(u => (u as WindowedProviderUsage)?.Name ?? (u as ModelScopedProviderUsage)?.Name ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -138,6 +147,8 @@ public static class GroupedUsageProjectionService
             AccountName = accountName,
             IsAvailable = latestAttemptSucceeded,
             State = state,
+            HttpStatus = httpStatus,
+            IsStale = showingLastKnownReading,
             PlanType = planType,
             IsQuotaBased = isQuotaBased,
             RequestsUsed = requestsUsed,
@@ -151,7 +162,7 @@ public static class GroupedUsageProjectionService
         };
     }
 
-    private static string ComposeFailureDescription(string failureDescription, string? lastSuccessfulDescription)
+    private static string ComposeFailureDescription(string failureDescription, int failureHttpStatus, string? lastSuccessfulDescription, DateTime? lastSuccessfulAt)
     {
         var failure = string.IsNullOrWhiteSpace(failureDescription) ? "Provider unavailable" : failureDescription.Trim();
 
@@ -160,7 +171,25 @@ public static class GroupedUsageProjectionService
             return failure;
         }
 
-        return $"{failure} - {lastSuccessfulDescription.Trim()}";
+        var when = lastSuccessfulAt.HasValue ? FormatLastReadingTime(lastSuccessfulAt.Value) : null;
+        var note = when is null
+            ? "showing last reading"
+            : $"showing last reading from {when}";
+        if (failureHttpStatus == 429)
+        {
+            note = $"rate limited — {note}";
+        }
+
+        return $"{failure} — {note}: {lastSuccessfulDescription.Trim()}";
+    }
+
+    private static string FormatLastReadingTime(DateTime atUtc)
+    {
+        var utc = atUtc.Kind == DateTimeKind.Utc ? atUtc : atUtc.ToUniversalTime();
+        var now = DateTime.UtcNow;
+        return utc.Date == now.Date
+            ? utc.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)
+            : utc.ToString("MMM d, HH:mm", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private static List<AgentGroupedModelUsage> BuildModels(
@@ -195,7 +224,10 @@ public static class GroupedUsageProjectionService
         return group
             .Where(u => !string.IsNullOrWhiteSpace(GetCardId(u)) && !string.IsNullOrWhiteSpace(GetName(u)))
             .GroupBy(u => GetCardId(u)!, StringComparer.OrdinalIgnoreCase)
-            .Select(cardGroup => cardGroup.OrderByDescending(u => u.FetchedAt).First())
+            .Select(cardGroup => cardGroup
+                .OrderByDescending(u => u.IsAvailable)
+                .ThenByDescending(u => u.FetchedAt)
+                .First())
             .OrderBy(u => GetCardId(u), StringComparer.OrdinalIgnoreCase)
             .Select(u =>
             {

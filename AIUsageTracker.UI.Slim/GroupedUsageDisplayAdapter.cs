@@ -49,6 +49,8 @@ internal static class GroupedUsageDisplayAdapter
                     AccountName = provider.AccountName,
                     IsAvailable = provider.IsAvailable,
                     State = provider.State,
+                    HttpStatus = provider.HttpStatus,
+                    IsStale = provider.IsStale,
                     PlanType = definition.PlanType,
                     IsQuotaBased = definition.IsQuotaBased,
                     IsCurrencyUsage = definition.IsCurrencyUsage,

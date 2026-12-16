@@ -37,7 +37,7 @@
 
         @{
             var visibleUsage = (Model.LatestUsage ?? new List<AIUsageTracker.Core.Models.ProviderUsage>())
-                .Where(u => Model.ShowInactiveProviders || u.IsAvailable)
+                .Where(u => Model.ShowInactiveProviders || u.IsAvailable || u.IsStale)
                 .ToList();
 
             var currencyProviders = visibleUsage
@@ -160,7 +160,7 @@
                     var qUsage = usage as QuotaProviderUsage;
                     var wUsage = usage as WindowedProviderUsage;
                     var isStatusOnly = qUsage?.IsStatusOnly ?? false;
-                    var hasUsableMetrics = usage.IsAvailable && !isStatusOnly;
+                    var hasUsableMetrics = (usage.IsAvailable || usage.IsStale) && !isStatusOnly && qUsage != null;
                     var hasForecast = Model.ForecastsByProvider.TryGetValue(usage.ProviderId, out var forecast);
                     var hasAnomaly = Model.AnomaliesByProvider.TryGetValue(usage.ProviderId, out var anomalySnapshot);
                     var anomaly = hasAnomaly && anomalySnapshot != null
@@ -210,8 +210,8 @@
                     <div class="provider-card">
                         <div class="provider-header">
                             <span class="provider-name">@usage.ProviderName</span>
-                            <span class="provider-status @(usage.IsAvailable ? "active" : "inactive")">
-                                @(usage.IsAvailable ? "Active" : "Inactive")
+                            <span class="provider-status @(usage.IsAvailable ? "active" : usage.IsStale ? "stale" : "inactive")">
+                                @(usage.IsAvailable ? "Active" : usage.IsStale ? "Last known" : "Inactive")
                             </span>
                         </div>
                         

@@ -374,6 +374,81 @@ public sealed class GroupedUsageProjectionServiceTests
     }
 
     [Fact]
+    public void Build_ClaudeRateLimited_KeepsLastKnownReadingAsStaleWith429()
+    {
+        // Real case: Claude's usage endpoint answered 429. The provider must report the
+        // rate limit and flag the carried-forward windows as a stale last known reading,
+        // so the UI shows the percentages with a small note instead of only the error.
+        var lastGood = DateTime.UtcNow.AddMinutes(-12);
+        var failed = DateTime.UtcNow.AddMinutes(-2);
+
+        var usages = new ProviderUsage[]
+        {
+            new WindowedProviderUsage
+            {
+                ProviderId = "claude-code",
+                CardId = "current-session",
+                Name = "Current Session",
+                IsAvailable = true,
+                IsQuotaBased = true,
+                PlanType = PlanType.Usage,
+                UsedPercent = 44,
+                Description = "44% used",
+                FetchedAt = lastGood,
+            },
+            new StatusProviderUsage
+            {
+                ProviderId = "claude-code",
+                IsAvailable = false,
+                State = ProviderUsageState.Unavailable,
+                Description = "Claude usage endpoint rate limited",
+                HttpStatus = 429,
+                FetchedAt = failed,
+            },
+        };
+
+        var snapshot = GroupedUsageProjectionService.Build(usages);
+
+        var provider = Assert.Single(snapshot.Providers);
+        Assert.False(provider.IsAvailable);
+        Assert.True(provider.IsStale);
+        Assert.Equal(429, provider.HttpStatus);
+        Assert.Equal(lastGood, provider.FetchedAt);
+        Assert.Contains("rate limited", provider.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("showing last reading from", provider.Description, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("44% used", provider.Description, StringComparison.Ordinal);
+        Assert.Contains(provider.Models, m => string.Equals(m.ModelId, "current-session", StringComparison.Ordinal) && m.UsedPercentage == 44);
+    }
+
+    [Theory]
+    [InlineData(429)]
+    [InlineData(503)]
+    public void Build_FailureWithoutAnySuccessfulReading_IsNotStale(int httpStatus)
+    {
+        var usages = new ProviderUsage[]
+        {
+            new StatusProviderUsage
+            {
+                ProviderId = "claude-code",
+                IsAvailable = false,
+                State = ProviderUsageState.Unavailable,
+                Description = "Claude usage endpoint unavailable",
+                HttpStatus = httpStatus,
+                FetchedAt = DateTime.UtcNow,
+            },
+        };
+
+        var snapshot = GroupedUsageProjectionService.Build(usages);
+
+        var provider = Assert.Single(snapshot.Providers);
+        Assert.False(provider.IsAvailable);
+        Assert.False(provider.IsStale);
+        Assert.Equal(httpStatus, provider.HttpStatus);
+        Assert.Equal(0, provider.UsedPercent);
+        Assert.DoesNotContain("showing last reading", provider.Description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Build_WhenLatestAttemptSucceeded_ProviderStaysAvailable()
     {
         var failedEarlier = DateTime.UtcNow.AddMinutes(-30);

@@ -16,11 +16,24 @@ internal static class WebDatabaseQueryBuilder
 
         if (!includeInactive)
         {
-            sql += " AND p.is_active = 1 AND h.is_available = 1";
+            sql += " AND p.is_active = 1";
         }
 
         return sql;
     }
+
+    public static string BuildLatestAvailableUsageQuery() =>
+        @"
+            SELECT h.*, p.provider_name as ProviderName
+            FROM provider_history h
+            JOIN providers p ON h.provider_id = p.provider_id
+            WHERE h.is_available = 1
+              AND h.provider_id IN @ProviderIds
+              AND h.id IN (
+                  SELECT MAX(id) FROM provider_history
+                  WHERE is_available = 1
+                  GROUP BY provider_id
+              )";
 
     public static string BuildHistoryQuery(int limit)
     {
