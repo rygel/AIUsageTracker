@@ -417,6 +417,86 @@ public sealed class ProviderCardPresentationCatalogTests
     }
 
     [Fact]
+    public void Create_RateLimitedWithLastKnownReading_KeepsProgressWithWarningNote()
+    {
+        // Claude Code case: the usage endpoint was rate limited, but the last successful
+        // reading is still carried on the card. The bar must stay visible under a small
+        // warning note instead of being replaced by the error text alone.
+        var usage = new QuotaProviderUsage
+        {
+            ProviderId = "claude-code",
+            IsAvailable = false,
+            IsStale = true,
+            HttpStatus = 429,
+            State = ProviderUsageState.Unavailable,
+            IsQuotaBased = true,
+            PlanType = PlanType.Usage,
+            UsedPercent = 44,
+            RequestsUsed = 44,
+            RequestsAvailable = 100,
+            Description = "Claude usage endpoint rate limited — rate limited — showing last reading from 09:41: 44% used",
+            FetchedAt = DateTime.UtcNow.AddMinutes(-12),
+        };
+
+        var presentation = MainWindowRuntimeLogic.Create(usage, showUsed: false);
+
+        Assert.True(presentation.ShouldHaveProgress);
+        Assert.False(presentation.IsError);
+        Assert.Equal(ProviderCardStatusTone.Warning, presentation.StatusTone);
+        Assert.True(presentation.IsStale);
+        Assert.Equal(44, presentation.UsedPercent);
+        Assert.Contains("showing last reading", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Create_ErrorWithLastKnownReading_KeepsProgressWithWarningNote()
+    {
+        var usage = new QuotaProviderUsage
+        {
+            ProviderId = "codex",
+            IsAvailable = false,
+            IsStale = true,
+            HttpStatus = 503,
+            State = ProviderUsageState.Error,
+            IsQuotaBased = true,
+            PlanType = PlanType.Usage,
+            UsedPercent = 42,
+            RequestsUsed = 42,
+            RequestsAvailable = 100,
+            Description = "Service unavailable — showing last reading from 09:41: 58% remaining",
+            FetchedAt = DateTime.UtcNow.AddMinutes(-30),
+        };
+
+        var presentation = MainWindowRuntimeLogic.Create(usage, showUsed: false);
+
+        Assert.True(presentation.ShouldHaveProgress);
+        Assert.False(presentation.IsError);
+        Assert.Equal(ProviderCardStatusTone.Warning, presentation.StatusTone);
+        Assert.True(presentation.IsStale);
+        Assert.Equal(42, presentation.UsedPercent);
+    }
+
+    [Fact]
+    public void Create_StaleWithoutAnyValues_ShowsNoProgress()
+    {
+        var usage = new QuotaProviderUsage
+        {
+            ProviderId = "openai",
+            IsAvailable = false,
+            IsStale = true,
+            HttpStatus = 429,
+            State = ProviderUsageState.Unavailable,
+            Description = "Rate limited — retry in 60 seconds",
+        };
+
+        var presentation = MainWindowRuntimeLogic.Create(usage, showUsed: false);
+
+        Assert.False(presentation.ShouldHaveProgress);
+        Assert.Equal(ProviderCardStatusTone.Warning, presentation.StatusTone);
+        Assert.Contains("Rate limited", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Create_ShowsWarningTone_ForExpiredSubscription()
     {
         var usage = new QuotaProviderUsage
