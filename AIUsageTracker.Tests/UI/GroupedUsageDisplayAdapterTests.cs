@@ -848,6 +848,58 @@ public class GroupedUsageDisplayAdapterTests
     }
 
     [Fact]
+    public void Expand_OpenCodeGoSnapshot_ProducesPrefixedFlatWindowCards()
+    {
+        // OpenCode Go declares FlatWindowCards with a prefix: the Rolling, Weekly and Monthly
+        // meters become independent cards named "OpenCode Go (Rolling)" etc.
+        var snapshot = new AgentGroupedUsageSnapshot
+        {
+            Providers = new[]
+            {
+                new AgentGroupedProviderUsage
+                {
+                    ProviderId = "opencode-go",
+                    ProviderName = "OpenCode Go",
+                    IsAvailable = true,
+                    IsQuotaBased = true,
+                    PlanType = PlanType.Usage,
+                    UsedPercent = 50,
+                    Models = new[]
+                    {
+                        new AgentGroupedModelUsage { ModelId = "rolling", ModelName = "Rolling", UsedPercentage = 30, RemainingPercentage = 70 },
+                        new AgentGroupedModelUsage { ModelId = "weekly", ModelName = "Weekly", UsedPercentage = 100, RemainingPercentage = 0 },
+                        new AgentGroupedModelUsage { ModelId = "monthly", ModelName = "Monthly", UsedPercentage = 50, RemainingPercentage = 50 },
+                    },
+                },
+            },
+        };
+
+        var usages = GroupedUsageDisplayAdapter.Expand(snapshot);
+
+        Assert.Equal(3, usages.Count);
+
+        var rolling = Assert.IsType<ModelScopedProviderUsage>(Assert.Single(usages, u => string.Equals(u.CardId, "rolling", StringComparison.Ordinal)));
+        Assert.Equal("OpenCode Go (Rolling)", rolling.ProviderName);
+        Assert.Equal("Rolling", rolling.Name);
+        Assert.Equal(WindowKind.Burst, rolling.WindowKind);
+        Assert.Equal(TimeSpan.FromHours(5), rolling.PeriodDuration);
+        Assert.Equal(30, rolling.UsedPercent, 1);
+        Assert.True(MainWindowRuntimeLogic.Create(rolling, showUsed: false).ShouldHaveProgress);
+
+        var weekly = Assert.IsType<ModelScopedProviderUsage>(Assert.Single(usages, u => string.Equals(u.CardId, "weekly", StringComparison.Ordinal)));
+        Assert.Equal("OpenCode Go (Weekly)", weekly.ProviderName);
+        Assert.Equal(WindowKind.Rolling, weekly.WindowKind);
+        Assert.Equal(TimeSpan.FromDays(7), weekly.PeriodDuration);
+        Assert.Equal(100, weekly.UsedPercent, 1);
+
+        var monthly = Assert.IsType<ModelScopedProviderUsage>(Assert.Single(usages, u => string.Equals(u.CardId, "monthly", StringComparison.Ordinal)));
+        Assert.Equal("OpenCode Go (Monthly)", monthly.ProviderName);
+        Assert.Equal(WindowKind.Rolling, monthly.WindowKind);
+        Assert.Equal(TimeSpan.FromDays(30), monthly.PeriodDuration);
+        Assert.Equal(50, monthly.UsedPercent, 1);
+    }
+
+    [Fact]
     public void Expand_ZaiSnapshot_UsesDeclaredFiveHourAndWeeklyWindows()
     {
         var snapshot = new AgentGroupedUsageSnapshot
