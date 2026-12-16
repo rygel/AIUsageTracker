@@ -239,7 +239,7 @@ A provider card's appearance reflects the current state of its API key:
 |:---|:---|:---|
 | **Active** | Green/yellow/red progress bar | Key is present and working. |
 | **Expired** | Amber warning, "No active subscription" | Key is valid but your subscription or credits are exhausted. The card remains visible so you can see the state. |
-| **Error** | Red, API error message | Key is present but the provider returned an error (e.g. 429 rate limit, 500 server error). |
+| **Rate limited / error** | Amber or red note; when an earlier reading exists, its bar and percentages stay visible with a **Stale** badge | Key is present but the provider returned an error (e.g. 429 rate limit, 500 server error). The note names the failure and when the last successful reading was taken (`showing last reading from HH:mm`). Providers with no successful reading yet show the error only. |
 | **Not configured** | Card absent from dashboard | No key is set for this provider. Configure one in Settings to show the card. |
 
 ### Where to update a key — upstream source first
