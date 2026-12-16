@@ -216,6 +216,11 @@ body {
     color: #fff;
 }
 
+.provider-status.stale {
+    background-color: var(--accent-warning, #d97706);
+    color: #fff;
+}
+
 /* Sub-providers (e.g., Antigravity models) */
 .sub-providers-container {
     margin: 0.5rem 0;

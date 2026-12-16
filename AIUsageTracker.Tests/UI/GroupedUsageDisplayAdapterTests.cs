@@ -991,4 +991,57 @@ public class GroupedUsageDisplayAdapterTests
         var parent = (WindowedProviderUsage)Assert.Single(usages, usage => string.Equals(usage.ProviderId, "codex", StringComparison.Ordinal));
         Assert.Equal(3, parent.ResetCreditsAvailable);
     }
+
+    [Fact]
+    public void Expand_RateLimitedClaudeCode_PropagatesStaleLastKnownReadingToCards()
+    {
+        // The grouped snapshot reports the newest Claude attempt as rate limited while
+        // carrying the last successful percentages. The flat cards must keep those
+        // percentages together with the 429 status and the stale flag, so the card
+        // presentation can show the bar under a small warning note.
+        var snapshot = new AgentGroupedUsageSnapshot
+        {
+            Providers = new[]
+            {
+                new AgentGroupedProviderUsage
+                {
+                    ProviderId = "claude-code",
+                    ProviderName = "Claude Code",
+                    IsAvailable = false,
+                    IsStale = true,
+                    HttpStatus = 429,
+                    State = ProviderUsageState.Unavailable,
+                    IsQuotaBased = true,
+                    PlanType = PlanType.Usage,
+                    UsedPercent = 44,
+                    Description = "Claude usage endpoint rate limited — rate limited — showing last reading from 09:41: 44% used",
+                    FetchedAt = DateTime.UtcNow.AddMinutes(-12),
+                    Models = new[]
+                    {
+                        new AgentGroupedModelUsage { ModelId = "current-session", ModelName = "Current Session", UsedPercentage = 44, RemainingPercentage = 56 },
+                        new AgentGroupedModelUsage { ModelId = "all-models", ModelName = "All Models", UsedPercentage = 33, RemainingPercentage = 67 },
+                    },
+                },
+            },
+        };
+
+        var usages = GroupedUsageDisplayAdapter.Expand(snapshot);
+
+        Assert.Equal(2, usages.Count);
+        foreach (var card in usages)
+        {
+            Assert.False(card.IsAvailable);
+            Assert.True(card.IsStale);
+            Assert.Equal(429, card.HttpStatus);
+            Assert.Equal(ProviderUsageState.Unavailable, card.State);
+
+            var presentation = MainWindowRuntimeLogic.Create(card, showUsed: false);
+            Assert.True(presentation.ShouldHaveProgress);
+            Assert.False(presentation.IsError);
+            Assert.True(presentation.IsStale);
+        }
+
+        var currentSession = Assert.Single(usages, u => string.Equals(u.CardId, "current-session", StringComparison.Ordinal));
+        Assert.Equal(44, currentSession.UsedPercent, 1);
+    }
 }

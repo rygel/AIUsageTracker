@@ -201,8 +201,15 @@ public class WebDatabaseService : IWebDatabaseRepository
     {
         var sw = Stopwatch.StartNew();
 
-        var list = await this.QueryUsageListIfDatabaseAvailableAsync(
-            connection => connection.QueryAsync<dynamic>(WebDatabaseQueryBuilder.BuildLatestUsageQuery(includeInactive))).ConfigureAwait(false);
+        var list = (await this.QueryUsageListIfDatabaseAvailableAsync(
+            connection => connection.QueryAsync<dynamic>(WebDatabaseQueryBuilder.BuildLatestUsageQuery(includeInactive))).ConfigureAwait(false)).ToList();
+
+        list = await this.MergeLastKnownReadingsAsync(list).ConfigureAwait(false);
+
+        if (!includeInactive)
+        {
+            list = list.Where(u => u.IsAvailable || u.IsStale).ToList();
+        }
 
         this._logger.LogInformation(
             "WebDB GetLatestUsageAsync count={Count} includeInactive={IncludeInactive} elapsedMs={ElapsedMs}",
@@ -210,6 +217,76 @@ public class WebDatabaseService : IWebDatabaseRepository
             includeInactive,
             sw.ElapsedMilliseconds);
         return list;
+    }
+
+    /// <summary>
+    /// When a provider's newest stored attempt failed (e.g. its endpoint returned HTTP 429)
+    /// but an earlier successful reading exists, keep the earlier values visible: the
+    /// returned usage carries the last known percentages, is flagged stale, and its
+    /// description is a small note naming the failure and when the reading was taken.
+    /// Providers that never succeeded are returned unchanged.
+    /// </summary>
+    private async Task<List<ProviderUsage>> MergeLastKnownReadingsAsync(List<ProviderUsage> latest)
+    {
+        var failedProviderIds = latest
+            .Where(u => !u.IsAvailable)
+            .Select(u => u.ProviderId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (failedProviderIds.Count == 0)
+        {
+            return latest;
+        }
+
+        var lastAvailable = await this.QueryUsageListIfDatabaseAvailableAsync(
+            connection => connection.QueryAsync<dynamic>(
+                WebDatabaseQueryBuilder.BuildLatestAvailableUsageQuery(),
+                new { ProviderIds = failedProviderIds })).ConfigureAwait(false);
+        var lastByProvider = lastAvailable
+            .Where(u => u is QuotaProviderUsage)
+            .GroupBy(u => u.ProviderId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < latest.Count; i++)
+        {
+            var current = latest[i];
+            if (current.IsAvailable || !lastByProvider.TryGetValue(current.ProviderId, out var lastKnown))
+            {
+                continue;
+            }
+
+            lastKnown.IsAvailable = false;
+            lastKnown.IsStale = true;
+            if (current.HttpStatus is >= 100 and <= 599)
+            {
+                lastKnown.HttpStatus = current.HttpStatus;
+            }
+
+            lastKnown.Description = ComposeLastKnownDescription(current, lastKnown);
+            latest[i] = lastKnown;
+        }
+
+        return latest;
+    }
+
+    private static string ComposeLastKnownDescription(ProviderUsage failure, ProviderUsage lastKnown)
+    {
+        var failureText = string.IsNullOrWhiteSpace(failure.Description)
+            ? "Provider unavailable"
+            : failure.Description.Trim();
+        var utc = lastKnown.FetchedAt.Kind == DateTimeKind.Utc
+            ? lastKnown.FetchedAt
+            : lastKnown.FetchedAt.ToUniversalTime();
+        var when = utc.Date == DateTime.UtcNow.Date
+            ? utc.ToString("HH:mm", CultureInfo.InvariantCulture)
+            : utc.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
+        var note = failure.HttpStatus == 429
+            ? $"rate limited — showing last reading from {when}"
+            : $"showing last reading from {when}";
+        var lastText = string.IsNullOrWhiteSpace(lastKnown.Description) ? string.Empty : lastKnown.Description.Trim();
+        return string.IsNullOrEmpty(lastText)
+            ? $"{failureText} — {note}"
+            : $"{failureText} — {note}: {lastText}";
     }
 
     public async Task<IReadOnlyList<ProviderUsage>> GetHistoryAsync(int limit = 100)
