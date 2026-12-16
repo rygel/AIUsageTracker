@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <TrackerVersion>2.4.7-beta.6</TrackerVersion>
-    <TrackerAssemblyVersion>2.4.7</TrackerAssemblyVersion>
+    <TrackerVersion>2.4.8-beta.1</TrackerVersion>
+    <TrackerAssemblyVersion>2.4.8</TrackerAssemblyVersion>
     <DefaultItemExcludes>$(DefaultItemExcludes);$(MSBuildProjectDirectory)\artifacts\**\*</DefaultItemExcludes>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
