@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenCode Go uses its working usage endpoint and shows rolling, weekly and monthly limits** - the provider called `https://api.opencode.ai/v1/credits`, which answers HTTP 404 (`Not Found`) for every request, so the card showed "Request failed (404)" and the circuit breaker paused refreshes. It now calls `https://opencode.ai/zen/go/v1/usage` and shows the rolling (5-hour), weekly and monthly meters as flat OpenCode Go cards with reset times and "rate limited" notes. 401/403 responses now surface the API's message (expired key, missing Go subscription) instead of a generic status.
+
 ## [2.4.8-beta.1] - 2026-12-16
 
 ### Fixed
