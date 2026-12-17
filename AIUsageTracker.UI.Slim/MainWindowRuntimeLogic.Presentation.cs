@@ -78,6 +78,7 @@ internal static partial class MainWindowRuntimeLogic
             !isMissing &&
             !isExpired &&
             !isUnknown &&
+            !isConsoleCheck &&
             (usedPercent > 0 ||
              qUsage.RequestsUsed > 0 ||
              qUsage.RequestsAvailable > 0 ||
@@ -106,8 +107,7 @@ internal static partial class MainWindowRuntimeLogic
             enablePaceAdjustment);
 
         // HTTP 429 (rate limited) is a known temporary state — show as Warning (orange), not Error (red),
-        // so users understand this is transient and not a configuration problem. When a last
-        // known reading exists, fall through so the progress bar stays visible under the note.
+        // so users understand this is transient and not a configuration problem.
         if (usage.HttpStatus == 429 && !hasLastKnownProgress)
         {
             var rateLimitText = string.IsNullOrWhiteSpace(description)
@@ -131,6 +131,33 @@ internal static partial class MainWindowRuntimeLogic
 
         var dualBar = TryBuildDualBarData(usage, enablePaceAdjustment);
 
+        // A failed refresh with a last known reading keeps the normal usage values and
+        // percentage text; the failure is indicated only by a small symbol (IsStale) and
+        // stays in the tooltip description. Do not put the error sentence on the card.
+        if (hasLastKnownProgress)
+        {
+            var (staleStatusText, staleSuppressSingleResetTime) = ResolveStatusText(
+                usage,
+                showUsed,
+                dualBar,
+                allowStaleLastKnownReading: true);
+
+            return new ProviderCardPresentation(
+                IsMissing: false,
+                IsUnknown: false,
+                IsError: false,
+                ShouldHaveProgress: true,
+                SuppressSingleResetTime: staleSuppressSingleResetTime,
+                UsedPercent: usedPercent,
+                RemainingPercent: remainingPercent,
+                StatusText: staleStatusText,
+                StatusTone: ProviderCardStatusTone.Secondary,
+                PaceColor: paceColor,
+                DualBar: dualBar,
+                IsStale: true,
+                FetchedAt: usage.FetchedAt);
+        }
+
         if (TryCreateSpecialPresentation(
             isMissing,
             isUnknown,
@@ -144,9 +171,6 @@ internal static partial class MainWindowRuntimeLogic
             description,
             paceColor,
             isStale,
-            hasLastKnownProgress,
-            dualBar,
-            usage.FetchedAt,
             out var specialPresentation))
         {
             return specialPresentation;
@@ -184,9 +208,6 @@ internal static partial class MainWindowRuntimeLogic
         string description,
         PaceColorResult paceColor,
         bool isStale,
-        bool hasLastKnownProgress,
-        DualBarData? dualBar,
-        DateTime fetchedAt,
         out ProviderCardPresentation presentation)
 #pragma warning restore S107
     {
@@ -230,16 +251,14 @@ internal static partial class MainWindowRuntimeLogic
                 IsMissing: false,
                 IsUnknown: false,
                 IsError: false,
-                ShouldHaveProgress: hasLastKnownProgress,
+                ShouldHaveProgress: false,
                 SuppressSingleResetTime: false,
                 UsedPercent: usedPercent,
                 RemainingPercent: remainingPercent,
                 StatusText: string.IsNullOrWhiteSpace(description) ? "Provider unavailable" : description,
                 StatusTone: ProviderCardStatusTone.Warning,
                 PaceColor: paceColor,
-                DualBar: dualBar,
-                IsStale: isStale,
-                FetchedAt: fetchedAt);
+                IsStale: isStale);
             return true;
         }
 
@@ -270,17 +289,15 @@ internal static partial class MainWindowRuntimeLogic
             presentation = new ProviderCardPresentation(
                 IsMissing: isMissing,
                 IsUnknown: isUnknown,
-                IsError: isError && !hasLastKnownProgress,
+                IsError: isError,
                 ShouldHaveProgress: shouldHaveProgress,
                 SuppressSingleResetTime: false,
                 UsedPercent: usedPercent,
                 RemainingPercent: remainingPercent,
                 StatusText: description,
-                StatusTone: hasLastKnownProgress ? ProviderCardStatusTone.Warning : ProviderCardStatusTone.Error,
+                StatusTone: ProviderCardStatusTone.Error,
                 PaceColor: paceColor,
-                DualBar: dualBar,
-                IsStale: isStale,
-                FetchedAt: fetchedAt);
+                IsStale: isStale);
             return true;
         }
 
@@ -308,13 +325,15 @@ internal static partial class MainWindowRuntimeLogic
     private static (string StatusText, bool SuppressSingleResetTime) ResolveStatusText(
         ProviderUsage usage,
         bool showUsed,
-        DualBarData? dualBar)
+        DualBarData? dualBar,
+        bool allowStaleLastKnownReading = false)
     {
         var description = usage.Description ?? string.Empty;
         var qu = usage as QuotaProviderUsage;
 
-        // Safety check: unavailable providers should never show percentage-based text.
-        if (!usage.IsAvailable || usage.State != ProviderUsageState.Available)
+        // Safety check: unavailable providers should never show percentage-based text,
+        // except a stale last known reading which keeps its normal usage percentages.
+        if ((!usage.IsAvailable || usage.State != ProviderUsageState.Available) && !allowStaleLastKnownReading)
         {
             return (description, false);
         }

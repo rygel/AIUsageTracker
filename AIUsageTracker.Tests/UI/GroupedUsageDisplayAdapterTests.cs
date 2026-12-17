@@ -1050,7 +1050,7 @@ public class GroupedUsageDisplayAdapterTests
         // The grouped snapshot reports the newest Claude attempt as rate limited while
         // carrying the last successful percentages. The flat cards must keep those
         // percentages together with the 429 status and the stale flag, so the card
-        // presentation can show the bar under a small warning note.
+        // presentation shows the values and a small stale symbol without the error text.
         var snapshot = new AgentGroupedUsageSnapshot
         {
             Providers = new[]
@@ -1066,7 +1066,7 @@ public class GroupedUsageDisplayAdapterTests
                     IsQuotaBased = true,
                     PlanType = PlanType.Usage,
                     UsedPercent = 44,
-                    Description = "Claude usage endpoint rate limited — rate limited — showing last reading from 09:41: 44% used",
+                    Description = "Claude usage endpoint rate limited — showing last reading from 09:41: 44% used",
                     FetchedAt = DateTime.UtcNow.AddMinutes(-12),
                     Models = new[]
                     {
@@ -1091,6 +1091,9 @@ public class GroupedUsageDisplayAdapterTests
             Assert.True(presentation.ShouldHaveProgress);
             Assert.False(presentation.IsError);
             Assert.True(presentation.IsStale);
+            Assert.EndsWith("% remaining", presentation.StatusText, StringComparison.Ordinal);
+            Assert.DoesNotContain("rate limited", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("showing last reading", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
         }
 
         var currentSession = Assert.Single(usages, u => string.Equals(u.CardId, "current-session", StringComparison.Ordinal));

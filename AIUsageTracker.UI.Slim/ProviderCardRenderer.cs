@@ -106,7 +106,7 @@ internal sealed class ProviderCardRenderer
         this.AddStatusBadges(contentPanel, presentation);
         grid.Children.Add(contentPanel);
 
-        if (presentation.IsStale)
+        if (presentation.IsStale && !presentation.ShouldHaveProgress)
         {
             grid.Opacity = 0.55;
         }
@@ -133,15 +133,16 @@ internal sealed class ProviderCardRenderer
 
         if (presentation.IsStale)
         {
-            AddDockedElement(
-                contentPanel,
-                this.CreateDockedTextBlock(
-                    "Stale",
-                    fontSize: 9,
-                    foreground: Brushes.IndianRed,
-                    fontWeight: FontWeights.SemiBold,
-                    margin: new Thickness(6, 0, 0, 0)),
-                Dock.Right);
+            // Small warning symbol only; the last known reading stays visible and the
+            // failure details live in the card tooltip.
+            var staleSymbol = this.CreateDockedTextBlock(
+                "⚠",
+                fontSize: 10,
+                foreground: this._getResourceBrush("StatusTextWarning", Brushes.Orange),
+                fontWeight: FontWeights.SemiBold,
+                margin: new Thickness(6, 0, 0, 0));
+            staleSymbol.ToolTip = "Last refresh failed — showing last known reading";
+            AddDockedElement(contentPanel, staleSymbol, Dock.Right);
         }
 
         if (presentation.FetchedAt != default)

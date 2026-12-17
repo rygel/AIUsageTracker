@@ -175,7 +175,7 @@ public static class GroupedUsageProjectionService
         var note = when is null
             ? "showing last reading"
             : $"showing last reading from {when}";
-        if (failureHttpStatus == 429)
+        if (failureHttpStatus == 429 && !failure.Contains("rate limit", StringComparison.OrdinalIgnoreCase))
         {
             note = $"rate limited — {note}";
         }
