@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.4.8-beta.3] - 2026-12-17
+
 ### Fixed
 
 - **Rate-limited or failing cards keep showing only the last known usage and a small warning symbol** - a failed refresh used to put the long failure sentence ("Claude usage endpoint rate limited — showing last reading from 09:41…") on the card in place of the normal percentages. The card now keeps its normal usage text, reset times and progress bars, with a small ⚠ symbol marking the stale reading (hover for the failure details). The web dashboard shows the same symbol without the failure sentence. The composed failure description no longer repeats "rate limited" when the provider message already says it.
