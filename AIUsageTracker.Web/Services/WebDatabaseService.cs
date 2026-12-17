@@ -280,7 +280,7 @@ public class WebDatabaseService : IWebDatabaseRepository
         var when = utc.Date == DateTime.UtcNow.Date
             ? utc.ToString("HH:mm", CultureInfo.InvariantCulture)
             : utc.ToString("MMM d, HH:mm", CultureInfo.InvariantCulture);
-        var note = failure.HttpStatus == 429
+        var note = failure.HttpStatus == 429 && !failureText.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
             ? $"rate limited — showing last reading from {when}"
             : $"showing last reading from {when}";
         var lastText = string.IsNullOrWhiteSpace(lastKnown.Description) ? string.Empty : lastKnown.Description.Trim();

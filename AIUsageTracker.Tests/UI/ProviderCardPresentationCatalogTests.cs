@@ -417,11 +417,11 @@ public sealed class ProviderCardPresentationCatalogTests
     }
 
     [Fact]
-    public void Create_RateLimitedWithLastKnownReading_KeepsProgressWithWarningNote()
+    public void Create_RateLimitedWithLastKnownReading_ShowsPercentagesWithoutErrorText()
     {
         // Claude Code case: the usage endpoint was rate limited, but the last successful
-        // reading is still carried on the card. The bar must stay visible under a small
-        // warning note instead of being replaced by the error text alone.
+        // reading is still carried on the card. The card shows the normal percentage text
+        // and a small stale symbol (IsStale), never the rate-limit error sentence.
         var usage = new QuotaProviderUsage
         {
             ProviderId = "claude-code",
@@ -434,7 +434,7 @@ public sealed class ProviderCardPresentationCatalogTests
             UsedPercent = 44,
             RequestsUsed = 44,
             RequestsAvailable = 100,
-            Description = "Claude usage endpoint rate limited — rate limited — showing last reading from 09:41: 44% used",
+            Description = "Claude usage endpoint rate limited — showing last reading from 09:41: 44% used",
             FetchedAt = DateTime.UtcNow.AddMinutes(-12),
         };
 
@@ -442,14 +442,16 @@ public sealed class ProviderCardPresentationCatalogTests
 
         Assert.True(presentation.ShouldHaveProgress);
         Assert.False(presentation.IsError);
-        Assert.Equal(ProviderCardStatusTone.Warning, presentation.StatusTone);
+        Assert.Equal(ProviderCardStatusTone.Secondary, presentation.StatusTone);
         Assert.True(presentation.IsStale);
         Assert.Equal(44, presentation.UsedPercent);
-        Assert.Contains("showing last reading", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("56% remaining", presentation.StatusText);
+        Assert.DoesNotContain("rate limited", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("showing last reading", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
-    public void Create_ErrorWithLastKnownReading_KeepsProgressWithWarningNote()
+    public void Create_ErrorWithLastKnownReading_ShowsPercentagesWithoutErrorText()
     {
         var usage = new QuotaProviderUsage
         {
@@ -471,9 +473,64 @@ public sealed class ProviderCardPresentationCatalogTests
 
         Assert.True(presentation.ShouldHaveProgress);
         Assert.False(presentation.IsError);
-        Assert.Equal(ProviderCardStatusTone.Warning, presentation.StatusTone);
+        Assert.Equal(ProviderCardStatusTone.Secondary, presentation.StatusTone);
         Assert.True(presentation.IsStale);
         Assert.Equal(42, presentation.UsedPercent);
+        Assert.Equal("58% remaining", presentation.StatusText);
+        Assert.DoesNotContain("Service unavailable", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Create_StaleDualBarReading_ShowsBucketPercentagesNotErrorText()
+    {
+        var usage = new WindowedProviderUsage
+        {
+            ProviderId = "codex",
+            IsAvailable = false,
+            IsStale = true,
+            HttpStatus = 429,
+            State = ProviderUsageState.Unavailable,
+            IsQuotaBased = true,
+            PlanType = PlanType.Coding,
+            UsedPercent = 40,
+            Description = "Codex usage endpoint rate limited — showing last reading from 09:41",
+            FetchedAt = DateTime.UtcNow.AddMinutes(-15),
+            WindowCards = new[]
+            {
+                new QuotaProviderUsage
+                {
+                    ProviderId = "codex",
+                    CardId = "5h",
+                    Name = "5h",
+                    WindowKind = WindowKind.Burst,
+                    UsedPercent = 40,
+                    IsQuotaBased = true,
+                    NextResetTime = DateTime.UtcNow.AddHours(3),
+                },
+                new QuotaProviderUsage
+                {
+                    ProviderId = "codex",
+                    CardId = "weekly",
+                    Name = "Weekly",
+                    WindowKind = WindowKind.Rolling,
+                    UsedPercent = 20,
+                    IsQuotaBased = true,
+                    NextResetTime = DateTime.UtcNow.AddDays(4),
+                },
+            },
+        };
+
+        var presentation = MainWindowRuntimeLogic.Create(usage, showUsed: false);
+
+        Assert.True(presentation.ShouldHaveProgress);
+        Assert.True(presentation.IsStale);
+        Assert.False(presentation.IsError);
+        Assert.Equal(ProviderCardStatusTone.Secondary, presentation.StatusTone);
+        Assert.NotNull(presentation.DualBar);
+        Assert.Contains("5h", presentation.StatusText, StringComparison.Ordinal);
+        Assert.Contains("Weekly", presentation.StatusText, StringComparison.Ordinal);
+        Assert.DoesNotContain("rate limited", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("showing last reading", presentation.StatusText, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

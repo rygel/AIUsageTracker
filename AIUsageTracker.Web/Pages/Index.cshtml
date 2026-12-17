@@ -210,8 +210,9 @@
                     <div class="provider-card">
                         <div class="provider-header">
                             <span class="provider-name">@usage.ProviderName</span>
-                            <span class="provider-status @(usage.IsAvailable ? "active" : usage.IsStale ? "stale" : "inactive")">
-                                @(usage.IsAvailable ? "Active" : usage.IsStale ? "Last known" : "Inactive")
+                            <span class="provider-status @(usage.IsAvailable ? "active" : usage.IsStale ? "stale" : "inactive")"
+                                  title="@(usage.IsStale ? usage.Description : null)">
+                                @(usage.IsAvailable ? "Active" : usage.IsStale ? "⚠" : "Inactive")
                             </span>
                         </div>
                         
@@ -256,7 +257,10 @@
                                 else
                                 {
                                     <span>@usageText</span>
-                                    <span>@usage.Description</span>
+                                    @if (!usage.IsStale)
+                                    {
+                                        <span>@usage.Description</span>
+                                    }
                                 }
                             </div>
                             @if (!hasDual && qUsage?.NextResetTime is DateTime nextResetTime)
