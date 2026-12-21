@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 
 namespace AIUsageTracker.Infrastructure.MonitorClient;
 
-public class MonitorLauncher
+public class MonitorLauncher : IMonitorLauncher
 {
     private static readonly JsonSerializerOptions CaseInsensitiveOptions = new() { PropertyNameCaseInsensitive = true };
     internal const int DefaultPort = 5000;

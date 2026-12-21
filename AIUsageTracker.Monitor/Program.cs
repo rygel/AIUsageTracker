@@ -41,6 +41,7 @@ public partial class Program
 
         IAppPathProvider pathProvider = new DefaultAppPathProvider();
         var holdsStartupMutex = false;
+        var startupMutexOwnerThreadId = 0;
 
         var resolvedLogPath = MonitorLogPathResolver.Resolve(pathProvider, DateTime.Now);
         if (resolvedLogPath.UsedFallback)
@@ -73,6 +74,10 @@ public partial class Program
         bool createdNew;
         using var startupMutex = new Mutex(initiallyOwned: true, name: mutexName, createdNew: out createdNew);
         holdsStartupMutex = createdNew;
+        if (createdNew)
+        {
+            startupMutexOwnerThreadId = Environment.CurrentManagedThreadId;
+        }
 
         try
         {
@@ -80,13 +85,14 @@ public partial class Program
 
             if (!createdNew)
             {
-                var mutexAcquired = await TryAcquireStartupMutexAsync(monitorLauncher, startupMutex, logger).ConfigureAwait(false);
-                if (!mutexAcquired)
+                var acquisition = await TryAcquireStartupMutexAsync(monitorLauncher, startupMutex, logger).ConfigureAwait(false);
+                if (!acquisition.Acquired)
                 {
                     return;
                 }
 
                 holdsStartupMutex = true;
+                startupMutexOwnerThreadId = acquisition.OwnerThreadId;
             }
 
             MonitorInfoPersistence.SaveMonitorInfo(0, isDebugMode, logger, pathProvider, startupStatus: "starting");
@@ -122,7 +128,7 @@ public partial class Program
         }
         finally
         {
-            ReleaseStartupMutex(startupMutex, holdsStartupMutex, logger);
+            ReleaseStartupMutex(startupMutex, holdsStartupMutex, startupMutexOwnerThreadId, logger);
         }
     }
 
@@ -193,7 +199,14 @@ public partial class Program
 
         var app = builder.Build();
 
-        _ = await app.Services.GetRequiredService<IConfigService>().GetPreferencesAsync().ConfigureAwait(false);
+        try
+        {
+            _ = await app.Services.GetRequiredService<IConfigService>().GetPreferencesAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            logger.LogWarning(ex, "Startup preferences preload failed; continuing with default configuration until the next read.");
+        }
 
         using (var scope = app.Services.CreateScope())
         {
@@ -226,10 +239,23 @@ public partial class Program
         return app;
     }
 
-    private static void ReleaseStartupMutex(Mutex startupMutex, bool holdsMutex, ILogger logger)
+    private static void ReleaseStartupMutex(Mutex startupMutex, bool holdsMutex, int ownerThreadId, ILogger logger)
     {
         if (!holdsMutex)
         {
+            return;
+        }
+
+        if (ownerThreadId != Environment.CurrentManagedThreadId)
+        {
+            // Mutex ownership is bound to the thread that acquired it. Main continues on a
+            // thread-pool thread after awaiting shutdown, so releasing it here would throw
+            // ApplicationException("Object synchronization method was called from an
+            // unsynchronized block of code"). The OS releases the mutex at process exit.
+            logger.LogDebug(
+                "Startup mutex is owned by thread {OwnerThreadId}; shutdown is on thread {CurrentThreadId}. Leaving release to process exit.",
+                ownerThreadId,
+                Environment.CurrentManagedThreadId);
             return;
         }
 
@@ -243,7 +269,7 @@ public partial class Program
         }
     }
 
-    private static async Task<bool> TryAcquireStartupMutexAsync(MonitorLauncher monitorLauncher, Mutex startupMutex, ILogger logger)
+    private static async Task<(bool Acquired, int OwnerThreadId)> TryAcquireStartupMutexAsync(MonitorLauncher monitorLauncher, Mutex startupMutex, ILogger logger)
     {
         var existingStatus = await monitorLauncher.GetAgentStatusInfoAsync().ConfigureAwait(false);
         if (existingStatus.IsRunning)
@@ -251,7 +277,7 @@ public partial class Program
             logger.LogWarning(
                 "Monitor is already running on port {Port}. Skipping duplicate startup request.",
                 existingStatus.Port);
-            return false;
+            return (false, 0);
         }
 
         logger.LogWarning("Startup lock already held and no healthy monitor detected, waiting up to 10 seconds.");
@@ -265,20 +291,20 @@ public partial class Program
                     logger.LogWarning(
                         "Monitor became healthy on port {Port} while waiting. Skipping duplicate startup request.",
                         statusAfterWait.Port);
-                    return false;
+                    return (false, 0);
                 }
 
                 logger.LogError(
                     "Timeout waiting for monitor startup lock and no healthy monitor detected. Aborting duplicate startup.");
-                return false;
+                return (false, 0);
             }
 
-            return true;
+            return (true, Environment.CurrentManagedThreadId);
         }
         catch (AbandonedMutexException ex)
         {
             logger.LogWarning(ex, "Other Monitor instance exited unexpectedly. Proceeding.");
-            return true;
+            return (true, Environment.CurrentManagedThreadId);
         }
     }
 

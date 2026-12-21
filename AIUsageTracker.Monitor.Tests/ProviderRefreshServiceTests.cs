@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Reflection;
 using AIUsageTracker.Core.Interfaces;
 using AIUsageTracker.Core.Models;
+using AIUsageTracker.Core.Services;
 using AIUsageTracker.Monitor.Hubs;
 using AIUsageTracker.Monitor.Services;
 using AIUsageTracker.Tests.Infrastructure;
@@ -381,6 +382,27 @@ public class ProviderRefreshServiceTests
             s => s.QueueInitialDataSeeding(
                 It.IsAny<Func<CancellationToken, Task>>()),
             Times.Never);
+    }
+
+    [Fact]
+    public async Task StartAsync_WhenPreferencesFileIsLockedAtStartup_UsesDefaultConcurrencyAndStaysRunningAsync()
+    {
+        this._mockDatabase.Setup(d => d.IsHistoryEmptyAsync()).ReturnsAsync(value: false);
+        this._mockConfigService
+            .Setup(c => c.GetPreferencesAsync())
+            .ThrowsAsync(new IOException("Could not read settings file 'preferences.json': The process cannot access the file because it is being used by another process."));
+
+        await this._service.StartAsync(CancellationToken.None);
+        await Task.Delay(100);
+
+        Assert.NotNull(this._service.ExecuteTask);
+        Assert.False(this._service.ExecuteTask!.IsFaulted, this._service.ExecuteTask.Exception?.ToString());
+        Assert.Equal(ProviderManager.DefaultMaxConcurrentProviderRequests, GetProviderManagerConcurrency(this._service));
+        this._mockJobScheduler.Verify(
+            s => s.RegisterRecurringRefresh(It.IsAny<TimeSpan>(), It.IsAny<Func<CancellationToken, Task>>()),
+            Times.Once);
+
+        await this._service.StopAsync(CancellationToken.None);
     }
 
     [Fact]

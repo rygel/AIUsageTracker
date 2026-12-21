@@ -71,6 +71,7 @@ public static class Program
         services.AddHttpClient();
         services.AddConfiguredHttpClients();
         services.AddSingleton<MonitorLauncher>();
+        services.AddSingleton<AIUsageTracker.Core.MonitorClient.IMonitorLauncher>(sp => sp.GetRequiredService<MonitorLauncher>());
         services.AddSingleton<IMonitorService, MonitorService>();
         services.AddSingleton<MonitorLifecycleService>();
 

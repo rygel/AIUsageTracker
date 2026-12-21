@@ -24,6 +24,12 @@ public partial class MainWindow : Window
             this._isLoading = true;
             this.ShowStatus("Refreshing...", StatusType.Info);
 
+            if (!await this.EnsureMonitorRunningForRefreshAsync().ConfigureAwait(true))
+            {
+                this.ShowErrorState("Refresh failed: Monitor is offline and could not be started.");
+                return;
+            }
+
             // Trigger refresh on monitor
             await this._monitorService.TriggerRefreshAsync().ConfigureAwait(true);
 
@@ -61,6 +67,25 @@ public partial class MainWindow : Window
         {
             this._isLoading = false;
         }
+    }
+
+    internal async Task<bool> EnsureMonitorRunningForRefreshAsync()
+    {
+        var startupResult = await this._monitorStartupOrchestrator.EnsureMonitorReadyAsync(
+            this.ReportStatusAsync).ConfigureAwait(true);
+
+        if (startupResult.IsSuccess)
+        {
+            this.UpdateMonitorToggleButton(true);
+            return true;
+        }
+
+        if (startupResult.IsLaunchFailure)
+        {
+            this.ShowStatus("Monitor failed to start", StatusType.Error);
+        }
+
+        return false;
     }
 
     private async Task<IReadOnlyList<QuotaProviderUsage>> GetUsageForDisplayAsync()
