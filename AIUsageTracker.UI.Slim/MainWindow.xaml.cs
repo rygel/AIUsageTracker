@@ -327,10 +327,19 @@ public partial class MainWindow : Window
         // If saved position exists, use it
         if (this._preferences.WindowLeft.HasValue && this._preferences.WindowTop.HasValue)
         {
-            // Ensure window is visible on screen
-            var screen = SystemParameters.WorkArea;
-            var left = Math.Max(screen.Left, Math.Min(this._preferences.WindowLeft.Value, screen.Right - this.Width));
-            var top = Math.Max(screen.Top, Math.Min(this._preferences.WindowTop.Value, screen.Bottom - this.Height));
+            // SystemParameters.WorkArea is the primary monitor only. A window saved on a
+            // secondary monitor must stay there; clamp only against the full virtual desktop.
+            var virtualDesktop = new Rect(
+                SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth,
+                SystemParameters.VirtualScreenHeight);
+            var (left, top) = WindowPlacement.ClampToVirtualDesktop(
+                this._preferences.WindowLeft.Value,
+                this._preferences.WindowTop.Value,
+                this.Width,
+                this.Height,
+                virtualDesktop);
 
             this.Left = left;
             this.Top = top;

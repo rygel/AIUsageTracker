@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Window position and size are restored on the monitor you left them on** - startup used `SystemParameters.WorkArea`, which is the primary monitor only, so a window saved on a secondary monitor was clamped onto the primary monitor every restart (and the clamped position overwrote the saved one). Placement now clamps only against the full virtual desktop, preserving saved coordinates on any connected monitor; saved `WindowWidth`/`WindowHeight` continue to be applied and saved on resize.
+
 ## [2.4.8-beta.4] - 2026-12-21
 
 ### Fixed
