@@ -15,10 +15,10 @@ The `UpdateChannel` setting only selects which feed is read:
 
 `{arch}` is `x64`, `x86` or `arm64`.
 
-## Current state (2026-12-17)
+## Current state (2026-12-21)
 
 - The stable feed serves `2.4.7`, with the enclosure pointing at the published x64 installer and its byte size.
-- The beta feed on `develop` carries the newest beta, `2.4.8-beta.3`, with the enclosure pointing at its published x64 installer and byte size. `2.4.7-beta.5` was the first build that reads this feed; older beta builds still update through the Releases API once.
+- The beta feed on `develop` carries the newest beta, `2.4.8-beta.4`, with the enclosure pointing at its published x64 installer and byte size. `2.4.7-beta.5` was the first build that reads this feed; older beta builds still update through the Releases API once.
 - `2.4.7` stable ranks higher than any `2.4.7-beta.N`, so a 2.4.7 install on the Beta channel only sees betas numbered above it (starting with `2.4.8-beta.1`).
 - `publish.yml` regenerates the channel feed on every release and commits it with `RELEASE_PAT`. If that secret is missing, the workflow warns and the feed exists only as a release asset, which means beta clients would stop seeing new betas.
 

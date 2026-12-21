@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.4.8-beta.4] - 2026-12-21
+
 ### Fixed
 
 - **Monitor watchdog restored** - the 60-second Monitor health watchdog that restarts the Monitor when it is unreachable (and on resume from sleep, with exponential backoff up to 5 minutes when restart fails) is active again; it was removed in April. The Refresh button also starts a down Monitor before triggering a refresh instead of failing.
