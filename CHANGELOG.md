@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Monitor watchdog restored** - the 60-second Monitor health watchdog that restarts the Monitor when it is unreachable (and on resume from sleep, with exponential backoff up to 5 minutes when restart fails) is active again; it was removed in April. The Refresh button also starts a down Monitor before triggering a refresh instead of failing.
+- **Monitor no longer crashes at startup when `preferences.json` is briefly locked** - startup concurrency now falls back to the default (6) and the initial preferences preload continues with defaults if the file is busy, instead of stopping the host with an unhandled `IOException`.
+- **Startup mutex is released only by its owning thread** - shutdown no longer logs `Startup mutex ownership was lost before shutdown` / `Object synchronization method was called from an unsynchronized block of code`.
+
 ## [2.4.8-beta.3] - 2026-12-17
 
 ### Fixed

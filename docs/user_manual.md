@@ -46,7 +46,7 @@ The main dashboard provides a real-time overview of your AI usage across various
 - **Stay Open (Pin)**: If unpinned, the window hides when it loses focus.
 - **Compact View**: Condensed layout for minimal screen space.
 - **Privacy Mode (🔒)**: Masks sensitive information like names and token counts.
-- **Refresh (🔄)**: Immediate update of all provider data.
+- **Refresh (🔄)**: Immediate update of all provider data; starts the Monitor first if it is offline.
 
 ### Tray Context Menu
 

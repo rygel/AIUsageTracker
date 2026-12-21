@@ -118,7 +118,7 @@ public class ProviderRefreshService : BackgroundService
         this._logger.LogInformation("Starting...");
 
         this._notificationService.Initialize();
-        var initialConcurrency = await this.GetConfiguredMaxConcurrentProviderRequestsAsync().ConfigureAwait(false);
+        var initialConcurrency = await this.GetStartupMaxConcurrentProviderRequestsAsync().ConfigureAwait(false);
         this.InitializeProviders(initialConcurrency);
 
         this._jobScheduler.RegisterRecurringRefresh(
@@ -490,6 +490,22 @@ public class ProviderRefreshService : BackgroundService
     private async Task<int> GetConfiguredMaxConcurrentProviderRequestsAsync()
     {
         return await this._providerManagerLifecycle.GetConfiguredMaxConcurrentProviderRequestsAsync().ConfigureAwait(false);
+    }
+
+    private async Task<int> GetStartupMaxConcurrentProviderRequestsAsync()
+    {
+        try
+        {
+            return await this.GetConfiguredMaxConcurrentProviderRequestsAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            this._logger.LogWarning(
+                ex,
+                "Could not read preferences at startup; using default provider concurrency {DefaultConcurrency}.",
+                ProviderManager.DefaultMaxConcurrentProviderRequests);
+            return ProviderManager.DefaultMaxConcurrentProviderRequests;
+        }
     }
 
     private async Task EnsureProviderManagerConcurrencyAsync()

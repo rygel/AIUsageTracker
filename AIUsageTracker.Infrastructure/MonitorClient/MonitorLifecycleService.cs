@@ -8,9 +8,9 @@ namespace AIUsageTracker.Infrastructure.MonitorClient;
 
 public sealed class MonitorLifecycleService
 {
-    private readonly MonitorLauncher _launcher;
+    private readonly IMonitorLauncher _launcher;
 
-    public MonitorLifecycleService(MonitorLauncher monitorLauncher)
+    public MonitorLifecycleService(IMonitorLauncher monitorLauncher)
     {
         this._launcher = monitorLauncher;
     }

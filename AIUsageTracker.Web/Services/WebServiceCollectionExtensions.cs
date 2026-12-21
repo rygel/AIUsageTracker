@@ -29,6 +29,7 @@ internal static class WebServiceCollectionExtensions
         services.AddSingleton<IWebDatabaseRepository>(sp => sp.GetRequiredService<WebDatabaseService>());
         services.AddSingleton<UsageAnalyticsService>();
         services.AddSingleton<MonitorLauncher>();
+        services.AddSingleton<AIUsageTracker.Core.MonitorClient.IMonitorLauncher>(sp => sp.GetRequiredService<MonitorLauncher>());
         services.AddSingleton<IMonitorService, MonitorService>();
         services.AddSingleton<IMonitorLauncherClient>(sp =>
         {

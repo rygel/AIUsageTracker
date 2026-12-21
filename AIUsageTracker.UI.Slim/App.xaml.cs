@@ -189,8 +189,10 @@ public partial class App : Application
         services.AddSingleton<IAppPathProvider, AIUsageTracker.Infrastructure.Helpers.DefaultAppPathProvider>();
         services.AddSingleton<UiPreferencesStore>();
         services.AddSingleton<MonitorLauncher>();
+        services.AddSingleton<AIUsageTracker.Core.MonitorClient.IMonitorLauncher>(sp => sp.GetRequiredService<MonitorLauncher>());
         services.AddSingleton<IMonitorService, MonitorService>();
         services.AddSingleton<MonitorLifecycleService>();
+        services.AddSingleton<MonitorStartupOrchestrator>();
         services.AddSingleton<GitHubUpdateChecker>(sp =>
             new GitHubUpdateChecker(
                 sp.GetRequiredService<ILogger<GitHubUpdateChecker>>(),

@@ -270,6 +270,7 @@ public class DialogOpenBehaviorTests : IDisposable
             services.GetRequiredService<MainViewModel>(),
             services.GetRequiredService<IMonitorService>(),
             services.GetRequiredService<MonitorLifecycleService>(),
+            services.GetRequiredService<MonitorStartupOrchestrator>(),
             services.GetRequiredService<ILogger<MainWindow>>(),
             services.GetRequiredService<Func<UpdateChannel, GitHubUpdateChecker>>(),
             services.GetRequiredService<GitHubUpdateChecker>(),
