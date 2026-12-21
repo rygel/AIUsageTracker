@@ -6,14 +6,14 @@
         <description>Beta releases with latest features and improvements for ARM64 architecture.</description>
         <language>en</language>
         <item>
-            <title>Version 2.4.8-beta.4</title>
-            <sparkle:releaseNotesLink>https://github.com/rygel/AIUsageTracker/releases/tag/v2.4.8-beta.4</sparkle:releaseNotesLink>
-            <pubDate>Mon, 21 Dec 2026 09:20:12 +0000</pubDate>
-            <enclosure url="https://github.com/rygel/AIUsageTracker/releases/download/v2.4.8-beta.4/AIUsageTracker_Setup_v2.4.8-beta.4_win-arm64.exe"
-                       sparkle:version="2.4.8.4"
-                       sparkle:shortVersionString="2.4.8-beta.4"
+            <title>Version 2.4.8-beta.5</title>
+            <sparkle:releaseNotesLink>https://github.com/rygel/AIUsageTracker/releases/tag/v2.4.8-beta.5</sparkle:releaseNotesLink>
+            <pubDate>Mon, 21 Dec 2026 10:37:15 +0000</pubDate>
+            <enclosure url="https://github.com/rygel/AIUsageTracker/releases/download/v2.4.8-beta.5/AIUsageTracker_Setup_v2.4.8-beta.5_win-arm64.exe"
+                       sparkle:version="2.4.8.5"
+                       sparkle:shortVersionString="2.4.8-beta.5"
                        sparkle:os="windows"
-                       length="14584318"
+                       length="14584027"
                        type="application/octet-stream" />
         </item>
     </channel>
