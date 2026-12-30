@@ -55,6 +55,7 @@ public class ClaudeCodeProvider : ProviderBase
             new(WindowKind.None, "Current Session", ChildProviderId: "claude-code.current-session", SettingsLabel: "Current Session (5-hour quota)", DetailName: "Current Session", PeriodDuration: TimeSpan.FromHours(5)),
             new(WindowKind.None, "Sonnet",          ChildProviderId: "claude-code.sonnet",          SettingsLabel: "Sonnet (7-day model quota)",    DetailName: "Sonnet",          PeriodDuration: TimeSpan.FromDays(7)),
             new(WindowKind.None, "Opus",            ChildProviderId: "claude-code.opus",            SettingsLabel: "Opus (7-day model quota)",      DetailName: "Opus",            PeriodDuration: TimeSpan.FromDays(7)),
+            new(WindowKind.None, "Fable",           ChildProviderId: "claude-code.fable",           SettingsLabel: "Fable (7-day model quota)",     DetailName: "Fable",           PeriodDuration: TimeSpan.FromDays(7)),
             new(WindowKind.None, "All Models",      ChildProviderId: "claude-code.all-models",      SettingsLabel: "All Models (7-day combined)",   DetailName: "All Models",      PeriodDuration: TimeSpan.FromDays(7)),
         },
         FamilyMode = ProviderFamilyMode.FlatWindowCards,
@@ -298,6 +299,42 @@ public class ClaudeCodeProvider : ProviderBase
             });
         }
 
+        // Newer per-model weekly quotas (e.g. Fable) are only reported in the "limits" array
+        foreach (var limit in response.Limits ?? [])
+        {
+            var modelName = limit?.Scope?.Model?.DisplayName;
+            if (!string.Equals(limit?.Kind, "weekly_scoped", StringComparison.Ordinal) ||
+                string.IsNullOrWhiteSpace(modelName) ||
+                limit?.Percent is not { } percent)
+            {
+                continue;
+            }
+
+            var cardId = modelName.ToLowerInvariant();
+            if (results.OfType<WindowedProviderUsage>().Any(card => string.Equals(card.CardId, cardId, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            results.Add(new WindowedProviderUsage
+            {
+                ProviderId = this.ProviderId,
+                ProviderName = providerLabel,
+                CardId = cardId,
+                GroupId = this.ProviderId,
+                Name = modelName,
+                UsedPercent = UsageMath.ClampPercent(percent),
+                NextResetTime = limit.ResetsAt?.UtcDateTime,
+                PeriodDuration = TimeSpan.FromDays(7),
+                IsQuotaBased = true,
+                PlanType = this.Definition.PlanType,
+                IsAvailable = true,
+                RawJson = rawJson,
+                HttpStatus = httpStatus,
+                Description = $"{percent.ToString("F0", CultureInfo.InvariantCulture)}% used",
+            });
+        }
+
         // All-models 7-day rolling quota
         if (response.SevenDay != null)
         {
@@ -363,6 +400,39 @@ public class ClaudeCodeProvider : ProviderBase
 
         [JsonPropertyName("extra_usage")]
         public OAuthExtraUsage? ExtraUsage { get; set; }
+
+        [JsonPropertyName("limits")]
+        public IReadOnlyList<OAuthLimit?>? Limits { get; set; }
+    }
+
+    /// <summary>
+    /// Entry of the "limits" array; model-specific entries carry a scope.
+    /// </summary>
+    internal sealed class OAuthLimit
+    {
+        [JsonPropertyName("kind")]
+        public string? Kind { get; set; }
+
+        [JsonPropertyName("percent")]
+        public double? Percent { get; set; }
+
+        [JsonPropertyName("resets_at")]
+        public DateTimeOffset? ResetsAt { get; set; }
+
+        [JsonPropertyName("scope")]
+        public OAuthLimitScope? Scope { get; set; }
+    }
+
+    internal sealed class OAuthLimitScope
+    {
+        [JsonPropertyName("model")]
+        public OAuthLimitModel? Model { get; set; }
+    }
+
+    internal sealed class OAuthLimitModel
+    {
+        [JsonPropertyName("display_name")]
+        public string? DisplayName { get; set; }
     }
 
     /// <summary>

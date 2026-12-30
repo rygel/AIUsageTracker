@@ -439,6 +439,37 @@ public class ClaudeCodeProviderTests : HttpProviderTestBase<ClaudeCodeProvider>
     }
 
     [Fact]
+    public async Task GetUsageFromOAuthAsync_ScopedWeeklyLimit_AddsModelCardAsync()
+    {
+        // Anonymized from a real response: Fable is only reported in "limits".
+        this.SetupOAuthResponse(HttpStatusCode.OK, """
+            {
+                "five_hour": null,
+                "seven_day": { "utilization": 13.0, "resets_at": "2027-01-06T01:00:00+00:00" },
+                "seven_day_opus": { "utilization": 5 },
+                "seven_day_sonnet": null,
+                "limits": [
+                    null,
+                    { "kind": "weekly_all", "percent": 13, "resets_at": "2027-01-06T01:00:00+00:00", "scope": null },
+                    { "kind": "weekly_scoped", "percent": 23, "resets_at": "2027-01-06T01:00:00+00:00", "scope": { "model": { "id": null, "display_name": "Fable" }, "surface": null } },
+                    { "kind": "weekly_scoped", "percent": 5, "resets_at": null, "scope": { "model": { "id": null, "display_name": "Opus" }, "surface": null } },
+                    { "kind": "weekly_scoped", "percent": 7, "resets_at": null, "scope": { "model": null, "surface": "chat" } }
+                ]
+            }
+            """);
+
+        var results = await this._provider.GetUsageFromOAuthAsync("test-token", "Claude Code");
+
+        var cards = results.OfType<WindowedProviderUsage>().ToList();
+        Assert.Equal(new[] { "opus", "fable", "all-models" }, cards.Select(card => card.CardId));
+        var fable = cards[1];
+        Assert.Equal("Fable", fable.Name);
+        Assert.Equal(23, fable.UsedPercent);
+        Assert.Equal(new DateTime(2027, 1, 6, 1, 0, 0, DateTimeKind.Utc), fable.NextResetTime);
+        Assert.Equal(TimeSpan.FromDays(7), fable.PeriodDuration);
+    }
+
+    [Fact]
     public async Task GetUsageAsync_NoApiKey_ReturnsUnavailableAsync()
     {
         // Arrange

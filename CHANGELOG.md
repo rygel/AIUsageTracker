@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude Code shows model-specific weekly limits such as Fable** - the usage endpoint reports these only as `weekly_scoped` entries in the `limits` array, which the provider ignored, so the Fable quota never appeared. Each entry now gets its own 7-day card with its reset time; models already reported through the older Sonnet and Opus fields are not duplicated.
+
 ## [2.4.8-beta.5] - 2026-12-21
 
 ### Fixed
